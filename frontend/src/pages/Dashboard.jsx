@@ -359,16 +359,54 @@ const Dashboard = ({ defaultRole, defaultTab }) => {
         </div>
       </aside>
 
-      {/* MAIN CONTENT AREA */}
+      {/* MAIN CONTENT AREA WITH LOGIN/SIGNUP THEME & WHITE TRANSPARENCY */}
       <main className="flex-1 p-6 md:p-10 overflow-y-auto bg-gradient-to-b from-[#F5F8FC] via-[#EAF2FB] to-[#DEECF9] relative">
         
-        {/* Background Subtle Decor */}
+        {/* Background Decor 1: Subtle Left Dot Grid */}
         <div className="absolute top-16 left-10 pointer-events-none opacity-20 hidden md:grid grid-cols-6 gap-2.5 z-0">
           {[...Array(30)].map((_, i) => (
             <div key={i} className="w-1.5 h-1.5 rounded-full bg-[#18B7C9]" />
           ))}
         </div>
 
+        {/* Background Decor 2: Light Blue Concentric Circles */}
+        <div className="absolute top-1/4 left-1/3 -translate-x-1/2 -translate-y-1/2 w-80 h-80 border border-[#18B7C9]/15 rounded-full pointer-events-none z-0" />
+        <div className="absolute top-2/3 right-1/4 w-16 h-16 border-2 border-[#18B7C9]/20 rounded-full pointer-events-none z-0" />
+
+        {/* Background Decor 3: Vector College Building & City Skyline Silhouettes */}
+        <div className="absolute bottom-0 left-0 right-0 h-52 sm:h-72 pointer-events-none opacity-20 flex items-end justify-between px-4 z-0 overflow-hidden">
+          {/* Left College Building with Dome & Flag */}
+          <svg className="w-72 sm:w-96 h-full text-[#3B82F6]" viewBox="0 0 350 220" fill="currentColor">
+            <rect x="40" y="80" width="270" height="140" rx="4" />
+            <polygon points="175,25 40,80 310,80" />
+            <rect x="70" y="95" width="16" height="125" fill="#FFFFFF" />
+            <rect x="115" y="95" width="16" height="125" fill="#FFFFFF" />
+            <rect x="160" y="95" width="30" height="125" fill="#FFFFFF" />
+            <rect x="219" y="95" width="16" height="125" fill="#FFFFFF" />
+            <rect x="264" y="95" width="16" height="125" fill="#FFFFFF" />
+            <line x1="175" y1="25" x2="175" y2="5" stroke="currentColor" strokeWidth="3" />
+            <polygon points="175,5 195,10 175,15" />
+          </svg>
+
+          {/* Center Skyscraper City Skyline */}
+          <svg className="w-96 sm:w-[500px] h-[80%] text-[#2563EB] mx-auto hidden md:block" viewBox="0 0 400 200" fill="currentColor">
+            <rect x="50" y="40" width="50" height="160" rx="2" />
+            <rect x="110" y="10" width="70" height="190" rx="2" />
+            <polygon points="145,0 110,10 180,10" />
+            <rect x="190" y="60" width="60" height="140" rx="2" />
+            <rect x="260" y="30" width="80" height="170" rx="2" />
+            <rect x="125" y="30" width="12" height="140" fill="#FFFFFF" opacity="0.6" />
+            <rect x="148" y="30" width="12" height="140" fill="#FFFFFF" opacity="0.6" />
+          </svg>
+
+          {/* Right Skyline */}
+          <svg className="w-64 sm:w-80 h-full text-[#1D4ED8]" viewBox="0 0 300 180" fill="currentColor">
+            <rect x="30" y="50" width="100" height="130" rx="2" />
+            <rect x="140" y="20" width="120" height="160" rx="2" />
+          </svg>
+        </div>
+
+        {/* Content Container (Layered above background decor with z-10 relative) */}
         <div className="relative z-10 max-w-7xl mx-auto space-y-6">
           {/* Top Header Bar */}
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-6 border-b border-[#EAF2FB]">
@@ -571,11 +609,60 @@ const Dashboard = ({ defaultRole, defaultTab }) => {
 
               {/* PROFILE & RESUME UPLOAD TAB */}
               {activeTab === 'profile' && (
-                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
+                <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }} className="space-y-8">
                   <div className="bg-white rounded-3xl p-8 border border-[#EAF2FB] shadow-xs">
-                    <h2 className="text-xl font-extrabold text-[#0B2A52] mb-6">Student Academic Profile & ATS Resume</h2>
-                    
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                    <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 pb-6 border-b border-[#EAF2FB]">
+                      <div className="flex items-center gap-4">
+                        <div className="w-16 h-16 rounded-2xl bg-[#18B7C9] text-white font-extrabold text-2xl flex items-center justify-center shadow-md">
+                          {getInitials(user.name)}
+                        </div>
+                        <div>
+                          <h2 className="text-xl font-extrabold text-[#0B2A52]">{user.name}</h2>
+                          <p className="text-xs text-slate-500 font-medium">B.Tech {user.department || 'Computer Science & Engineering'} • Roll No: {user.rollNo || '21CS084'}</p>
+                          <span className="inline-block mt-2 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-600 border border-emerald-200">
+                            Verified Student Profile
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="bg-[#F5F8FC] p-4 rounded-2xl border border-[#EAF2FB] text-right">
+                        <span className="text-xs font-bold text-slate-500">Overall CGPA</span>
+                        <p className="text-2xl font-extrabold text-[#0B2A52]">8.6 / 10.0</p>
+                      </div>
+                    </div>
+
+                    <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+                      <div>
+                        <label className="block text-xs font-bold text-[#0B2A52] mb-2">Institutional Email</label>
+                        <input type="email" readOnly value={user.email} className="w-full px-4 py-3 bg-[#F5F8FC] border border-[#EAF2FB] rounded-xl text-xs font-semibold text-slate-600" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-[#0B2A52] mb-2">Phone Number</label>
+                        <input type="text" readOnly value={user.phone || '+91 98765 43210'} className="w-full px-4 py-3 bg-[#F5F8FC] border border-[#EAF2FB] rounded-xl text-xs font-semibold text-slate-600" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-[#0B2A52] mb-2">Department / Branch</label>
+                        <input type="text" readOnly value={user.department || 'Computer Science & Engineering'} className="w-full px-4 py-3 bg-[#F5F8FC] border border-[#EAF2FB] rounded-xl text-xs font-semibold text-slate-600" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-[#0B2A52] mb-2">Passing Year</label>
+                        <input type="text" readOnly value={`${user.batch || '2026 Batch'} • Semester 7`} className="w-full px-4 py-3 bg-[#F5F8FC] border border-[#EAF2FB] rounded-xl text-xs font-semibold text-slate-600" />
+                      </div>
+                    </div>
+
+                    {/* INTERACTIVE RESUME UPLOAD DROPZONE & ATS SCANNER WIDGET */}
+                    <div className="mt-8 pt-8 border-t border-[#EAF2FB]">
+                      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 mb-4">
+                        <div>
+                          <h3 className="text-base font-extrabold text-[#0B2A52]">Resume Upload & ATS Optimization Engine</h3>
+                          <p className="text-xs text-slate-500 mt-0.5">Upload your PDF resume to parse technical keywords and calculate ATS match rating</p>
+                        </div>
+                        <span className="px-3 py-1 bg-[#EAF2FB] text-[#18B7C9] text-xs font-extrabold rounded-full border border-[#18B7C9]/20">
+                          85 / 100 ATS Score
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                       {/* Upload Box */}
                       <div className="border-2 border-dashed border-[#18B7C9]/40 rounded-3xl p-8 text-center flex flex-col items-center justify-center bg-[#F5F8FC]/60">
                         <UploadCloud className="w-12 h-12 text-[#18B7C9] mb-3" />
@@ -633,7 +720,8 @@ const Dashboard = ({ defaultRole, defaultTab }) => {
                       </div>
                     </div>
                   </div>
-                </motion.div>
+                </div>
+              </motion.div>
               )}
 
               {/* STAGE 1: PROFILE MATRIX */}
