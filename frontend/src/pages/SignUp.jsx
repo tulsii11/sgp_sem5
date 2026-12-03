@@ -2,13 +2,15 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import Logo from '../components/Logo';
-import { ArrowLeft, CheckCircle2, ShieldCheck, Eye, EyeOff, Mail, Lock, User, GraduationCap, Sparkles, Building2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ShieldCheck, Eye, EyeOff, Mail, Lock, User, GraduationCap, Sparkles, Building2, Clock } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import mascotImg from '../assets/mascot.png';
 import adminMascotImg from '../assets/admin-mascot.png';
 import { validatePassword, registerWithCredentials, validateEmail } from '../services/authService';
 
 const SignUp = () => {
   const navigate = useNavigate();
+  const { refreshProfile, isConfigured } = useAuth();
 
   // Form Field Values
   const [name, setName] = useState('');
@@ -21,31 +23,31 @@ const SignUp = () => {
   const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(false);
   const [emailConfirmationNeeded, setEmailConfirmationNeeded] = useState(false);
+  const [companyPendingApproval, setCompanyPendingApproval] = useState(false);
   const [role, setRole] = useState('student'); // 'student' | 'company'
 
-  const currentMascot = (role === 'company' || role === 'admin') ? adminMascotImg : mascotImg;
+  const currentMascot = role === 'company' ? adminMascotImg : mascotImg;
 
-  // Active Field Focus for Mascot Think Box ('name' | 'email' | 'department' | 'password' | 'confirmPassword' | 'button' | null)
+  // Active Field Focus for Mascot Think Box
   const [focusedField, setFocusedField] = useState(null);
 
   // Animation Step State: 'input' -> 'flipped' -> 'all_set'
   const [step, setStep] = useState('input');
   const [isFlipping, setIsFlipping] = useState(false);
 
-  // Dynamic Mascot Think Box Message Subtitle (Minimal phrases)
   const getThinkBoxSubtitle = () => {
     if (step === 'flipped' || step === 'all_set') {
-      return role === 'admin' ? "Admin account created!" : "Account created!";
+      return role === 'company' ? "Company registered!" : "Account created!";
     }
     switch (focusedField) {
       case 'role':
         return "Select your role";
       case 'name':
-        return "Enter your name";
+        return role === 'company' ? "Enter company / recruiter name" : "Enter your name";
       case 'email':
-        return "Enter your email id";
+        return role === 'company' ? "Enter official work email" : "Enter your email id";
       case 'department':
-        return "Enter your branch";
+        return role === 'company' ? "Enter your industry" : "Enter your branch";
       case 'password':
         return "Enter your password";
       case 'confirmPassword':
@@ -53,26 +55,30 @@ const SignUp = () => {
       case 'button':
         return "Create account";
       default:
-        return role === 'admin' ? "Register Admin ID" : "Fill in your details";
+        return role === 'company' ? "Register Company Account" : "Fill in your details";
     }
   };
 
   const getThinkBoxTitle = () => {
     if (step === 'flipped' || step === 'all_set') return "Welcome aboard!";
-    return role === 'admin' ? "Create Admin ID" : "Create Account!";
+    return role === 'company' ? "Partner Registration" : "Create Account!";
   };
 
-  // Dynamic Pagination Dot Index (0 = Name, 1 = Email, 2 = Branch, 3 = Password/Submit)
   const getActiveDotIndex = () => {
     if (focusedField === 'email') return 1;
     if (focusedField === 'department') return 2;
     if (focusedField === 'password' || focusedField === 'confirmPassword' || focusedField === 'button') return 3;
-    return 0; // Default / Name field (1st dot)
+    return 0;
   };
 
   const handleSignUp = async (e) => {
     e.preventDefault();
     if (loading || isFlipping) return;
+
+    if (!isConfigured) {
+      setErrorMsg('Database authentication service is not configured. Please verify your Supabase environment settings.');
+      return;
+    }
 
     setErrorMsg('');
     setLoading(true);
@@ -146,38 +152,32 @@ const SignUp = () => {
         return;
       }
 
-      // Active session established: persist safe UI cache (no password)
-      const verifiedProfile = result.profile;
-      const verifiedUser = result.user;
-      const userData = {
-        id: verifiedProfile?.id,
-        userId: verifiedUser?.id,
-        name: verifiedProfile?.full_name || trimmedName,
-        email: verifiedProfile?.email || email.trim(),
-        department: trimmedDept,
-        role: verifiedProfile?.role || role,
-        isLoggedIn: true
-      };
-      localStorage.setItem('user', JSON.stringify(userData));
+      // Company accounts begin with approval_status = 'pending' and require TPO approval before access
+      if (result.companyPendingApproval) {
+        setLoading(false);
+        setCompanyPendingApproval(true);
+        setStep('flipped');
+        return;
+      }
+
+      // Sync verified profile into AuthContext before redirecting
+      await refreshProfile();
 
       setLoading(false);
       setIsFlipping(true);
 
-      // Step 1 -> Step 2 (3D Card Flip to Flipped State showing Registration Successful)
       setTimeout(() => {
         setStep('flipped');
         setIsFlipping(false);
       }, 600);
 
-      // Step 2 -> Step 3 (Transition to Center Mascot with Neck ID Badge)
       setTimeout(() => {
         setStep('all_set');
       }, 1400);
 
-      // Step 3 -> Auto Navigate to Dashboard after 4.2 seconds
       setTimeout(() => {
-        navigate(role === 'company' ? '/company' : '/dashboard');
-      }, 4200);
+        navigate('/dashboard');
+      }, 3800);
 
     } catch (err) {
       console.error('Registration submission error:', err);
@@ -202,34 +202,28 @@ const SignUp = () => {
 
       {/* Background Decor 3: Vector College Building & City Skyline Silhouettes */}
       <div className="absolute bottom-0 left-0 right-0 h-52 sm:h-72 pointer-events-none opacity-25 flex items-end justify-between px-4 z-0 overflow-hidden">
-        {/* Left College Building with Dome & Flag */}
         <svg className="w-72 sm:w-96 h-full text-[#3B82F6]" viewBox="0 0 350 220" fill="currentColor">
           <rect x="40" y="80" width="270" height="140" rx="4" />
           <polygon points="175,25 40,80 310,80" />
-          {/* Columns */}
           <rect x="70" y="95" width="16" height="125" fill="#FFFFFF" />
           <rect x="115" y="95" width="16" height="125" fill="#FFFFFF" />
           <rect x="160" y="95" width="30" height="125" fill="#FFFFFF" />
           <rect x="219" y="95" width="16" height="125" fill="#FFFFFF" />
           <rect x="264" y="95" width="16" height="125" fill="#FFFFFF" />
-          {/* Flag */}
           <line x1="175" y1="25" x2="175" y2="5" stroke="currentColor" strokeWidth="3" />
           <polygon points="175,5 195,10 175,15" />
         </svg>
 
-        {/* Center Skyscraper City Skyline */}
         <svg className="w-96 sm:w-[500px] h-[80%] text-[#2563EB] mx-auto hidden md:block" viewBox="0 0 400 200" fill="currentColor">
           <rect x="50" y="40" width="50" height="160" rx="2" />
           <rect x="110" y="10" width="70" height="190" rx="2" />
           <polygon points="145,0 110,10 180,10" />
           <rect x="190" y="60" width="60" height="140" rx="2" />
           <rect x="260" y="30" width="80" height="170" rx="2" />
-          {/* Windows */}
           <rect x="125" y="30" width="12" height="140" fill="#FFFFFF" opacity="0.6" />
           <rect x="148" y="30" width="12" height="140" fill="#FFFFFF" opacity="0.6" />
         </svg>
 
-        {/* Right Skyline */}
         <svg className="w-64 sm:w-80 h-full text-[#1D4ED8]" viewBox="0 0 300 180" fill="currentColor">
           <rect x="30" y="50" width="100" height="130" rx="2" />
           <rect x="140" y="20" width="120" height="160" rx="2" />
@@ -251,7 +245,7 @@ const SignUp = () => {
         </button>
       </div>
 
-      {/* STEP 3 VIEW: YOU'RE ALL SET CENTER STAGE */}
+      {/* STEP 3 VIEW */}
       {step === 'all_set' ? (
         <motion.div
           initial={{ opacity: 0, y: 15 }}
@@ -259,7 +253,6 @@ const SignUp = () => {
           transition={{ duration: 0.6 }}
           className="max-w-4xl mx-auto w-full flex-1 flex flex-col items-center justify-between z-20 px-4 pt-2"
         >
-          {/* Step 3 Header Badge */}
           <div className="flex flex-col items-center text-center mt-2 z-30">
             <div className="flex items-center gap-3 mb-1">
               <div className="w-8 h-8 rounded-full bg-[#18B7C9] text-white font-extrabold text-sm flex items-center justify-center shadow-md">
@@ -274,10 +267,7 @@ const SignUp = () => {
             </p>
           </div>
 
-          {/* Centered Mascot wearing the ID Card Badge around his neck */}
           <div className="relative flex flex-col items-center justify-end flex-1 w-full max-w-[480px] sm:max-w-[540px] mt-4">
-
-            {/* MASCOT DISPLAY */}
             <motion.img
               key={role}
               src={currentMascot}
@@ -285,26 +275,24 @@ const SignUp = () => {
               initial={{ opacity: 0.1 }}
               animate={{ opacity: 1 }}
               transition={{ duration: 0.35, ease: 'easeInOut' }}
-              className={`w-auto object-contain object-bottom filter drop-shadow-[0_25px_50px_rgba(11,42,82,0.18)] z-10 transition-all ${role === 'admin'
+              className={`w-auto object-contain object-bottom filter drop-shadow-[0_25px_50px_rgba(11,42,82,0.18)] z-10 transition-all ${
+                role === 'company'
                   ? 'h-[80vh] sm:h-[86vh] max-h-[800px] scale-103 sm:scale-105'
                   : 'h-[82vh] sm:h-[88vh] max-h-[820px] scale-105 sm:scale-108'
-                }`}
+              }`}
             />
 
-            {/* HANGING ID BADGE AROUND MASCOT'S NECK & CHEST */}
             <motion.div
               initial={{ scale: 0.8, opacity: 0, y: -20 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               transition={{ delay: 0.2, duration: 0.5, type: 'spring', stiffness: 180 }}
               className="absolute top-[37%] sm:top-[36%] left-1/2 -translate-x-1/2 flex flex-col items-center z-20 pointer-events-none"
             >
-              {/* V-Shape Ribbon Strap coming around neck */}
               <div className="relative w-28 sm:w-32 h-14 sm:h-16 flex justify-center">
                 <div className="w-4 sm:w-5 h-full bg-gradient-to-b from-[#072042] to-[#04162E] -rotate-[20deg] origin-top-right shadow-md rounded-t-sm border-x border-slate-800" />
                 <div className="w-4 sm:w-5 h-full bg-gradient-to-b from-[#072042] to-[#04162E] rotate-[20deg] origin-top-left shadow-md rounded-t-sm border-x border-slate-800 -ml-1" />
               </div>
 
-              {/* Chrome Swivel Ring */}
               <div className="relative -mt-2 flex flex-col items-center z-30">
                 <div className="w-5.5 h-5.5 rounded-full border-2 border-slate-300 bg-gradient-to-b from-slate-100 to-slate-400 flex items-center justify-center shadow-md">
                   <div className="w-2 h-2 rounded-full bg-slate-400" />
@@ -312,12 +300,8 @@ const SignUp = () => {
                 <div className="w-2.5 h-3.5 bg-slate-300 border border-slate-400 rounded-b-sm -mt-0.5" />
               </div>
 
-              {/* Miniature ID Badge Card on Mascot's Chest */}
               <div className="w-44 sm:w-48 bg-white/95 backdrop-blur-md rounded-2xl shadow-[0_20px_45px_rgba(11,42,82,0.22)] border border-slate-200/90 p-4 text-center -mt-1">
-                {/* Oval Slot */}
                 <div className="w-9 h-2.5 bg-slate-200 rounded-full mx-auto mb-2 border border-slate-300 shadow-inner" />
-
-                {/* Logo */}
                 <Logo size="sm" variant="full" className="justify-center mb-1.5" />
 
                 <h4 className="text-xs font-extrabold text-[#0B2A52] tracking-tight">
@@ -339,14 +323,13 @@ const SignUp = () => {
                 </p>
               </div>
             </motion.div>
-
           </div>
         </motion.div>
       ) : (
-        /* STEP 1 & 2 VIEW: FORM & FLIPPING CARD (LEFT) AND MASCOT (RIGHT) */
+        /* STEP 1 & 2 VIEW */
         <div className="max-w-7xl mx-auto w-full flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 items-end justify-between z-20 px-4 sm:px-8 pt-2 pb-2">
 
-          {/* LEFT COLUMN: STRAIGHT VERTICAL REALISTIC LANYARD HANGING ID CARD */}
+          {/* LEFT COLUMN */}
           <div className="lg:col-span-6 flex flex-col items-center justify-end relative h-full pt-6 sm:pt-8 pb-2">
 
             {/* LANYARD STRAP & METAL SWIVEL HOOK CLASP */}
@@ -385,7 +368,7 @@ const SignUp = () => {
               </div>
             </div>
 
-            {/* CARD CONTAINER (STRAIGHT VERTICAL) */}
+            {/* CARD CONTAINER */}
             <div className="perspective-1000 w-full max-w-[420px] sm:max-w-[450px] relative mt-12 sm:mt-16">
 
               <motion.div
@@ -396,7 +379,7 @@ const SignUp = () => {
                 className="transform-style-3d relative w-full min-h-[560px] sm:min-h-[600px] bg-white rounded-[32px] shadow-[0_20px_50px_rgba(11,42,82,0.14)] border border-slate-100 p-6 sm:p-8 text-left z-20 flex flex-col justify-between"
               >
 
-                {/* Top Oval Slot Cutout for Lanyard Clip */}
+                {/* Top Oval Slot */}
                 <div className="w-14 h-4 bg-[#EAF2FB] rounded-full mx-auto mb-3 border border-slate-300 shadow-inner flex items-center justify-center shrink-0">
                   <div className="w-8 h-1.5 bg-slate-300 rounded-full opacity-60" />
                 </div>
@@ -404,7 +387,6 @@ const SignUp = () => {
                 {/* FRONT SIDE: SIGN UP FORM */}
                 <div className={step === 'input' ? 'flex flex-col flex-1 justify-between' : 'hidden'}>
 
-                  {/* Logo & Tagline */}
                   <div className="text-center mb-3">
                     <Logo size="md" variant="full" className="justify-center mb-1" />
                     <div className="flex items-center justify-center gap-2 text-xs text-slate-400 font-medium">
@@ -414,10 +396,9 @@ const SignUp = () => {
                     </div>
                   </div>
 
-                  {/* Form Fields */}
                   <form onSubmit={handleSignUp} noValidate className="space-y-3 text-left">
 
-                    {/* ROLE SELECTION CHOICE INSIDE ID CARD (AT TOP OF ALL ASKED DETAILS) */}
+                    {/* ROLE SELECTION CHOICE */}
                     <div
                       onMouseEnter={() => setFocusedField('role')}
                       onMouseLeave={() => setFocusedField(null)}
@@ -428,11 +409,13 @@ const SignUp = () => {
                         onClick={() => {
                           setRole('student');
                           setFocusedField('role');
+                          setErrorMsg('');
                         }}
-                        className={`flex-1 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${role === 'student'
+                        className={`flex-1 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                          role === 'student'
                             ? 'bg-[#0B2A52] text-white shadow-md'
                             : 'text-slate-500 hover:text-[#0B2A52]'
-                          }`}
+                        }`}
                       >
                         <User className="w-3.5 h-3.5" />
                         <span>Student</span>
@@ -443,11 +426,13 @@ const SignUp = () => {
                         onClick={() => {
                           setRole('company');
                           setFocusedField('role');
+                          setErrorMsg('');
                         }}
-                        className={`flex-1 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${role === 'company'
+                        className={`flex-1 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                          role === 'company'
                             ? 'bg-[#0B2A52] text-white shadow-md'
                             : 'text-slate-500 hover:text-[#0B2A52]'
-                          }`}
+                        }`}
                       >
                         <Building2 className="w-3.5 h-3.5 text-[#18B7C9]" />
                         <span>Company</span>
@@ -474,7 +459,7 @@ const SignUp = () => {
                           onChange={(e) => setName(e.target.value)}
                           onFocus={() => setFocusedField('name')}
                           onBlur={() => setFocusedField(null)}
-                          placeholder={role === 'company' ? 'TechCorp Solutions / Sarah Jenkins' : 'John Doe'}
+                          placeholder={role === 'company' ? 'TechCorp Solutions / Priya Sharma' : 'John Doe'}
                           className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium text-[#0B2A52] placeholder:text-slate-400 focus:outline-none focus:border-[#18B7C9] focus:ring-2 focus:ring-[#18B7C9]/20 transition-all shadow-sm"
                         />
                       </div>
@@ -500,7 +485,7 @@ const SignUp = () => {
                       </div>
                     </div>
 
-                    {/* Department / Branch */}
+                    {/* Department / Industry */}
                     <div>
                       <label className="block text-xs font-bold text-[#0B2A52] mb-1 ml-0.5">
                         {role === 'company' ? 'Industry / Sector' : 'Department / Branch'}
@@ -638,6 +623,35 @@ const SignUp = () => {
                         Go to Login
                       </button>
                     </div>
+                  ) : companyPendingApproval ? (
+                    <div className="text-center py-6 flex flex-col items-center justify-center">
+                      <Logo size="md" variant="full" className="justify-center mb-6" />
+
+                      <motion.div
+                        initial={{ scale: 0 }}
+                        animate={{ scale: 1 }}
+                        transition={{ type: 'spring', stiffness: 200, delay: 0.2 }}
+                        className="w-16 h-16 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-xl shadow-amber-500/30 mb-5"
+                      >
+                        <Clock className="w-8 h-8" />
+                      </motion.div>
+
+                      <h3 className="text-2xl font-extrabold text-[#0B2A52] tracking-tight">
+                        Pending TPO Approval
+                      </h3>
+
+                      <p className="text-xs text-slate-600 font-semibold mt-2 px-4 max-w-xs leading-relaxed text-center">
+                        Your company account has been created and is awaiting approval by the College Placement Cell before sign-in is enabled.
+                      </p>
+
+                      <button
+                        type="button"
+                        onClick={() => navigate('/login')}
+                        className="mt-6 px-6 py-2.5 bg-[#031B3A] text-white rounded-xl text-xs font-bold hover:bg-[#072852] transition-all shadow-md active:scale-[0.99] cursor-pointer"
+                      >
+                        Go to Login
+                      </button>
+                    </div>
                   ) : (
                     <div className="text-center py-6 flex flex-col items-center justify-center">
                       <Logo size="md" variant="full" className="justify-center mb-6" />
@@ -660,7 +674,7 @@ const SignUp = () => {
                       </p>
 
                       <p className="text-sm font-bold text-[#18B7C9] mt-3">
-                        {role === 'company' ? 'Preparing your company portal...' : 'Preparing your student dashboard...'}
+                        Preparing your student dashboard...
                       </p>
                     </div>
                   )}
@@ -670,12 +684,11 @@ const SignUp = () => {
             </div>
           </div>
 
-          {/* RIGHT COLUMN: MASCOT WITH THINK BOX ATTACHED TO HEAD */}
+          {/* RIGHT COLUMN: MASCOT WITH THINK BOX */}
           <div className="lg:col-span-6 flex flex-col items-center lg:items-end justify-end relative h-full min-h-[580px] sm:min-h-[660px]">
 
             <div className="relative flex flex-col items-center justify-end h-full w-full max-w-[460px] sm:max-w-[520px]">
 
-              {/* MASCOT THINK BOX */}
               <div className="absolute top-4 sm:top-8 -left-8 sm:-left-28 z-30">
                 <motion.div
                   key={getThinkBoxSubtitle()}
@@ -684,25 +697,23 @@ const SignUp = () => {
                   transition={{ duration: 0.25 }}
                   className="bg-white rounded-2xl p-4 sm:p-5 shadow-[0_15px_40px_rgba(0,0,0,0.08)] border border-slate-100 max-w-[280px] sm:max-w-[320px] flex gap-3.5 items-start relative"
                 >
-                  <div className={`w-10 h-10 rounded-full text-white flex items-center justify-center shrink-0 shadow-md mt-0.5 ${role === 'company' ? 'bg-[#0B2A52] shadow-[#0B2A52]/30' : 'bg-[#18B7C9] shadow-[#18B7C9]/30'
-                    }`}>
+                  <div className={`w-10 h-10 rounded-full text-white flex items-center justify-center shrink-0 shadow-md mt-0.5 ${
+                    role === 'company' ? 'bg-[#0B2A52] shadow-[#0B2A52]/30' : 'bg-[#18B7C9] shadow-[#18B7C9]/30'
+                  }`}>
                     {role === 'company' ? <Building2 className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
                   </div>
 
                   <div className="flex-1 text-left">
-                    {/* Top title ("Create Account" or "Create Admin ID") - secondary muted header */}
                     <div className="mb-1">
                       <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                         {getThinkBoxTitle()}
                       </span>
                     </div>
 
-                    {/* HIGHLIGHTED BOTTOM LINE: Primary, bold, large, vivid color */}
                     <p className="text-xs sm:text-sm font-extrabold text-[#0B2A52] leading-snug">
                       {getThinkBoxSubtitle()}
                     </p>
 
-                    {/* 4 Pagination Dots representing 4 details on the ID card */}
                     <div className="flex items-center gap-2 mt-3">
                       {[0, 1, 2, 3].map((dotIdx) => {
                         const isActive = getActiveDotIndex() === dotIdx;
@@ -725,7 +736,6 @@ const SignUp = () => {
                 </motion.div>
               </div>
 
-              {/* MASCOT DISPLAY */}
               <motion.img
                 key={role}
                 src={currentMascot}
@@ -733,10 +743,11 @@ const SignUp = () => {
                 initial={{ opacity: 0.1 }}
                 animate={{ opacity: 1 }}
                 transition={{ duration: 0.35, ease: 'easeInOut' }}
-                className={`w-auto object-contain object-bottom filter drop-shadow-[0_20px_40px_rgba(11,42,82,0.14)] z-10 transition-all ${role === 'company' || role === 'admin'
+                className={`w-auto object-contain object-bottom filter drop-shadow-[0_20px_40px_rgba(11,42,82,0.14)] z-10 transition-all ${
+                  role === 'company'
                     ? 'h-[82vh] sm:h-[88vh] max-h-[820px] scale-103 sm:scale-105'
                     : 'h-[84vh] sm:h-[90vh] max-h-[840px] scale-105 sm:scale-108'
-                  }`}
+                }`}
               />
 
             </div>
@@ -746,7 +757,7 @@ const SignUp = () => {
         </div>
       )}
 
-      {/* FOOTER: Centered Security Badge */}
+      {/* FOOTER */}
       <div className="max-w-7xl mx-auto w-full text-center text-xs text-slate-400 font-medium py-3 z-30 flex items-center justify-center gap-1.5">
         <ShieldCheck className="w-4 h-4 text-slate-400" />
         <span>Your data is safe with us</span>

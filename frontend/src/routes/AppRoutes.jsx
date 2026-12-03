@@ -5,6 +5,7 @@ import Landing from '../pages/Landing';
 import Login from '../pages/Login';
 import SignUp from '../pages/SignUp';
 import Dashboard from '../pages/Dashboard';
+import ProtectedRoute from '../components/ProtectedRoute';
 
 const AppRoutes = () => {
   return (
@@ -25,39 +26,69 @@ const AppRoutes = () => {
       {/* Sign Up Page */}
       <Route path="/signup" element={<SignUp />} />
 
-      {/* Student / Unified Dashboard Page */}
-      <Route path="/dashboard" element={<Dashboard />} />
+      {/* Protected Student Dashboard Route */}
+      <Route
+        path="/dashboard"
+        element={
+          <ProtectedRoute allowedRoles={['student']}>
+            <Dashboard defaultRole="student" />
+          </ProtectedRoute>
+        }
+      />
 
       {/* ========================================================= */}
-      {/* COMPANY PORTAL ROUTES (Replacing former Admin UI) */}
+      {/* PROTECTED COMPANY PORTAL ROUTES                           */}
       {/* ========================================================= */}
       <Route
         path="/company"
-        element={<Dashboard defaultRole="company" defaultTab="company_overview" />}
+        element={
+          <ProtectedRoute allowedRoles={['company']}>
+            <Dashboard defaultRole="company" defaultTab="company_overview" />
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/company/profile"
-        element={<Dashboard defaultRole="company" defaultTab="company_profile" />}
+        element={
+          <ProtectedRoute allowedRoles={['company']}>
+            <Dashboard defaultRole="company" defaultTab="company_profile" />
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/company/jobs"
-        element={<Dashboard defaultRole="company" defaultTab="company_jobs" />}
+        element={
+          <ProtectedRoute allowedRoles={['company']}>
+            <Dashboard defaultRole="company" defaultTab="company_jobs" />
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/company/jobs/new"
-        element={<Dashboard defaultRole="company" defaultTab="company_create_job" />}
+        element={
+          <ProtectedRoute allowedRoles={['company']}>
+            <Dashboard defaultRole="company" defaultTab="company_create_job" />
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/company/applicants"
-        element={<Dashboard defaultRole="company" defaultTab="company_applicants" />}
+        element={
+          <ProtectedRoute allowedRoles={['company']}>
+            <Dashboard defaultRole="company" defaultTab="company_applicants" />
+          </ProtectedRoute>
+        }
       />
 
-      {/* Admin route aliased to Company Portal per Goal requirement */}
+      {/* Protected TPO / Admin Panel Route */}
       <Route
         path="/admin"
-        element={<Dashboard defaultRole="company" defaultTab="company_overview" />}
+        element={
+          <ProtectedRoute allowedRoles={['admin', 'tpo']}>
+            <Dashboard defaultRole="admin" />
+          </ProtectedRoute>
+        }
       />
-      <Route path="/admin/*" element={<Navigate to="/company" replace />} />
 
       {/* Catch-All Fallback Redirect */}
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -59,7 +59,7 @@ const Stage4Gaps = () => {
         <SectionHeading
           badge="STAGE 4 — SKILL GAP IDENTIFICATION"
           title="Find Your Gaps"
-          subtitle="Uncover exact skill deficiencies and resume weak points before recruiters do, giving you actionable steps to bridge them."
+          subtitle="Benchmark skill matrix based on industry placement standards. Uncover common skill deficiencies and resume weak points to bridge them."
           align="center"
           className="mb-16"
         />

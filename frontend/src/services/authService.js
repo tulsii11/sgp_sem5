@@ -1,4 +1,4 @@
-import { supabase } from '../lib/supabaseClient.js';
+import { supabase, isSupabaseConfigured } from '../lib/supabaseClient.js';
 
 /**
  * Authentication and Validation Service
@@ -161,6 +161,13 @@ export const registerWithCredentials = async ({ name, email, department, passwor
     return { success: false, error: passVal.message };
   }
 
+  if (!isSupabaseConfigured || !supabase) {
+    return {
+      success: false,
+      error: 'Database authentication service is not configured. Please verify frontend/.env settings.'
+    };
+  }
+
   try {
     // 3. Supabase Auth sign up
     const { data, error: authError } = await supabase.auth.signUp({
@@ -232,19 +239,35 @@ export const registerWithCredentials = async ({ name, email, department, passwor
 
     // 4. Check if session was returned (Email Confirmation Disabled)
     if (data.session) {
-      // Active session present: create profile rows immediately
-      const { data: newProfile, error: profileError } = await supabase
+      // Active session present: create or retrieve profile row using live schema (profiles.id = auth.users.id)
+      let newProfile = null;
+      const { data: insertedProfile, error: profileError } = await supabase
         .from('profiles')
         .insert({
-          user_id: authUser.id,
+          id: authUser.id,
           role: role,
-          full_name: trimmedName,
-          email: email.trim()
+          full_name: trimmedName
         })
-        .select()
+        .select('id, role, full_name, account_status')
         .single();
 
-      if (profileError || !newProfile) {
+      if (profileError?.code === '23505') {
+        // Profile already created by database trigger on auth.users
+        const { data: existingProfile, error: fetchErr } = await supabase
+          .from('profiles')
+          .select('id, role, full_name, account_status')
+          .eq('id', authUser.id)
+          .single();
+        if (fetchErr || !existingProfile) {
+          await supabase.auth.signOut();
+          return {
+            success: false,
+            partialRegistration: true,
+            error: 'Your authentication account was created, but we could not verify your profile setup. Please contact the administrator.'
+          };
+        }
+        newProfile = existingProfile;
+      } else if (profileError || !insertedProfile) {
         console.error('Error creating profile after signUp:', profileError);
         await supabase.auth.signOut();
         return {
@@ -252,27 +275,33 @@ export const registerWithCredentials = async ({ name, email, department, passwor
           partialRegistration: true,
           error: 'Your authentication account was created, but we could not complete your profile setup. Please try again or contact the administrator.'
         };
+      } else {
+        newProfile = insertedProfile;
       }
 
-      // Create role-specific profile
+      // Create role-specific profile using canonical schema foreign keys
       let roleError = null;
       if (role === 'student') {
         const { error: spErr } = await supabase
           .from('student_profiles')
           .insert({
-            profile_id: newProfile.id,
+            student_id: newProfile.id,
             branch: trimmedDept
           });
-        roleError = spErr;
+        if (spErr?.code !== '23505') {
+          roleError = spErr;
+        }
       } else if (role === 'company') {
         const { error: cpErr } = await supabase
-          .from('company_profiles')
+          .from('companies')
           .insert({
             profile_id: newProfile.id,
             company_name: trimmedName,
             industry: trimmedDept
           });
-        roleError = cpErr;
+        if (cpErr?.code !== '23505') {
+          roleError = cpErr;
+        }
       }
 
       if (roleError) {
@@ -287,6 +316,19 @@ export const registerWithCredentials = async ({ name, email, department, passwor
           success: false,
           partialRegistration: true,
           error: 'Your authentication account was created, but we could not complete your profile setup. Please try again or contact the administrator.'
+        };
+      }
+
+      // Company accounts start with approval_status = 'pending' and require TPO approval before access
+      if (role === 'company') {
+        await supabase.auth.signOut();
+        return {
+          success: true,
+          emailConfirmationRequired: false,
+          companyPendingApproval: true,
+          user: authUser,
+          profile: newProfile,
+          message: 'Company account registered! Your account is pending approval by the College Placement Cell before you can sign in.'
         };
       }
 
@@ -323,16 +365,22 @@ export const registerWithCredentials = async ({ name, email, department, passwor
  * @returns {Promise<{ success: boolean, user?: object, profile?: object, error?: string }>}
  */
 export const loginWithCredentials = async (email, password, selectedRole) => {
+  if (!isSupabaseConfigured || !supabase) {
+    return {
+      success: false,
+      error: 'Database authentication service is not configured. Please verify your Supabase environment settings.'
+    };
+  }
+
   // 1. Client-side Email Format Validation
   const emailVal = validateEmail(email);
   if (!emailVal.isValid) {
     return { success: false, error: emailVal.message };
   }
 
-  // 2. Client-side Password Strength Validation
-  const passVal = validatePassword(password);
-  if (!passVal.isValid) {
-    return { success: false, error: passVal.message };
+  // 2. Client-side Password Validation
+  if (!password) {
+    return { success: false, error: 'Please enter your password.' };
   }
 
   try {
@@ -340,14 +388,6 @@ export const loginWithCredentials = async (email, password, selectedRole) => {
     const { data, error: authError } = await supabase.auth.signInWithPassword({
       email: email.trim(),
       password
-    });
-
-    console.warn('[Auth Diagnostic]', {
-      errorMessage: authError?.message || null,
-      errorCode: authError?.code || null,
-      errorStatus: authError?.status || null,
-      userExists: !!data?.user,
-      sessionExists: !!data?.session
     });
 
     if (authError) {
@@ -361,7 +401,6 @@ export const loginWithCredentials = async (email, password, selectedRole) => {
         };
       }
 
-      // Check for network errors
       if (
         authError.message?.toLowerCase().includes('failed to fetch') ||
         authError.message?.toLowerCase().includes('network') ||
@@ -373,7 +412,6 @@ export const loginWithCredentials = async (email, password, selectedRole) => {
         };
       }
 
-      // Supabase rejects credentials (invalid_credentials or 400)
       return {
         success: false,
         error: 'The email or password is incorrect. Please check your credentials and try again.'
@@ -388,103 +426,103 @@ export const loginWithCredentials = async (email, password, selectedRole) => {
       };
     }
 
-    // 4. Retrieve Profile from public.profiles table
-    let { data: profile, error: profileError } = await supabase
+    // 4. Retrieve trusted Profile from public.profiles (profiles.id = auth.users.id)
+    // Never trust user_metadata or client-selected role for authorization.
+    const { data: profile, error: profileError } = await supabase
       .from('profiles')
-      .select('*')
-      .eq('user_id', authUser.id)
+      .select('id, role, full_name, account_status')
+      .eq('id', authUser.id)
       .maybeSingle();
 
-    // If profile row doesn't exist yet, check if user metadata was stored during signup
-    // (This occurs when Email Confirmation is enabled, meaning session was created only after login)
-    if (!profile && authUser.user_metadata?.role) {
-      const metaRole = authUser.user_metadata.role;
-      const metaName = authUser.user_metadata.full_name || authUser.email;
-      const metaDept = authUser.user_metadata.department || '';
-
-      const { data: newProfile, error: createPErr } = await supabase
-        .from('profiles')
-        .insert({
-          user_id: authUser.id,
-          role: metaRole,
-          full_name: metaName,
-          email: authUser.email
-        })
-        .select()
-        .single();
-
-      if (!createPErr && newProfile) {
-        if (metaRole === 'student') {
-          await supabase.from('student_profiles').insert({
-            profile_id: newProfile.id,
-            branch: metaDept
-          });
-        } else if (metaRole === 'company') {
-          await supabase.from('company_profiles').insert({
-            profile_id: newProfile.id,
-            company_name: metaName,
-            industry: metaDept
-          });
-        }
-        profile = newProfile;
-      }
-    }
-
-    if (profileError || !profile) {
-      // Authentication succeeded but profile could not be loaded -> immediately clean up session
+    if (profileError || !profile || !profile.role) {
       await supabase.auth.signOut();
       return {
         success: false,
-        error: 'We could not load your account profile. Please try again or contact the administrator.'
+        error: profileError
+          ? `Failed to verify profile authorization: ${profileError.message}`
+          : 'No user profile found for this account. Please contact the administrator.'
       };
     }
 
-    // 5. Role Validation: Check actual database profile.role against selectedRole
+    // 5. Enforce active account status
+    if (profile.account_status !== 'active') {
+      await supabase.auth.signOut();
+      return {
+        success: false,
+        error: `Your account is currently ${profile.account_status || 'inactive'}. Please contact the placement cell.`
+      };
+    }
+
+    // 6. Strict Role Validation against trusted database profile.role
     const actualRole = profile.role;
+    const isAdminMatch = selectedRole === 'admin' && (actualRole === 'admin' || actualRole === 'tpo');
 
-    if (actualRole === 'admin') {
-      // User is an administrator trying to use public Student or Company selector
+    if (!isAdminMatch && actualRole !== selectedRole) {
       await supabase.auth.signOut();
+      if (selectedRole === 'company') {
+        return {
+          success: false,
+          error: `Access denied. This account is registered as '${actualRole.toUpperCase()}', not a Company account.`
+        };
+      }
+      if (selectedRole === 'admin') {
+        return {
+          success: false,
+          error: `Access denied. This account is registered as '${actualRole.toUpperCase()}', not an Administrator.`
+        };
+      }
       return {
         success: false,
-        error: 'This account has administrator access. Please use the appropriate administrator login.'
+        error: `Access denied. This account is registered as '${actualRole.toUpperCase()}', not a Student.`
       };
     }
 
-    if (selectedRole === 'student' && actualRole === 'company') {
-      await supabase.auth.signOut();
-      return {
-        success: false,
-        error: 'This account is registered as a Company account. Please select Company to continue.'
-      };
+    // 7. For Company role, verify company record and approval_status in 'companies' table
+    if (actualRole === 'company') {
+      const { data: compRecord, error: compErr } = await supabase
+        .from('companies')
+        .select('id, company_name, approval_status')
+        .eq('profile_id', profile.id)
+        .maybeSingle();
+
+      if (compErr) {
+        await supabase.auth.signOut();
+        return {
+          success: false,
+          error: `Failed to verify company records: ${compErr.message}`
+        };
+      }
+
+      if (!compRecord) {
+        await supabase.auth.signOut();
+        return {
+          success: false,
+          error: 'Company registration details not found. Please contact TPO admin.'
+        };
+      }
+
+      if (compRecord.approval_status !== 'approved') {
+        await supabase.auth.signOut();
+        return {
+          success: false,
+          error: compRecord.approval_status === 'pending'
+            ? 'Your company account is pending approval by the College Placement Cell.'
+            : `Your company account status is '${compRecord.approval_status}'. Access restricted.`
+        };
+      }
+
+      profile.company = compRecord;
     }
 
-    if (selectedRole === 'company' && actualRole === 'student') {
-      await supabase.auth.signOut();
-      return {
-        success: false,
-        error: 'This account is registered as a Student account. Please select Student to continue.'
-      };
-    }
-
-    if (actualRole !== selectedRole) {
-      await supabase.auth.signOut();
-      return {
-        success: false,
-        error: `This account is not authorized as a ${selectedRole === 'company' ? 'Company' : 'Student'} account.`
-      };
-    }
-
-    // 6. Return successful authentication payload
+    // 8. Return verified authentication payload
     return {
       success: true,
       user: authUser,
-      profile: profile
+      profile
     };
 
   } catch (err) {
     console.error('Unexpected error during login:', err);
-    // Cleanup if partially logged in
     try {
       await supabase.auth.signOut();
     } catch {
@@ -502,7 +540,9 @@ export const loginWithCredentials = async (email, password, selectedRole) => {
  */
 export const logoutUser = async () => {
   try {
-    await supabase.auth.signOut();
+    if (supabase) {
+      await supabase.auth.signOut();
+    }
   } catch (err) {
     console.error('Error signing out:', err);
   } finally {
@@ -517,19 +557,36 @@ export const logoutUser = async () => {
  * @returns {Promise<{ session: object | null, profile: object | null }>}
  */
 export const getCurrentSessionAndProfile = async () => {
+  if (!isSupabaseConfigured || !supabase) {
+    return { session: null, profile: null };
+  }
+
   try {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session?.user) {
       return { session: null, profile: null };
     }
 
-    const { data: profile } = await supabase
+    const { data: profile, error: profileError } = await supabase
       .from('profiles')
-      .select('*')
-      .eq('user_id', session.user.id)
+      .select('id, role, full_name, account_status')
+      .eq('id', session.user.id)
       .maybeSingle();
 
-    return { session, profile: profile || null };
+    if (profileError || !profile) {
+      return { session, profile: null };
+    }
+
+    if (profile.role === 'company') {
+      const { data: comp } = await supabase
+        .from('companies')
+        .select('id, company_name, approval_status')
+        .eq('profile_id', profile.id)
+        .maybeSingle();
+      profile.company = comp || null;
+    }
+
+    return { session, profile };
   } catch (err) {
     console.error('Error checking active session:', err);
     return { session: null, profile: null };

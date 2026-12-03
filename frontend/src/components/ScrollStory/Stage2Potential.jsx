@@ -23,7 +23,7 @@ const Stage2Potential = () => {
         <SectionHeading
           badge="STAGE 2 — AI FEATURE EXTRACTION"
           title="Analyze Your Potential"
-          subtitle="Our multi-dimensional AI engine evaluates your resume, competitive coding metrics, and core competencies in a single interactive canvas."
+          subtitle="Multi-dimensional benchmark scoring evaluating resume attributes, coding metrics, and core competencies in a single interactive canvas."
           align="center"
           className="mb-16"
         />

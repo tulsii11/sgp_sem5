@@ -3,37 +3,66 @@ import { motion } from 'framer-motion';
 import { GraduationCap, Code2, FolderGit2, Briefcase, Award, CheckCircle2 } from 'lucide-react';
 import SectionHeading from '../SectionHeading';
 
-const Stage1Profile = () => {
+const Stage1Profile = ({ studentProfile }) => {
+  const hasProfileContext = studentProfile !== undefined;
+  const isVerified = Boolean(studentProfile?.fromDatabase && studentProfile?.hasAcademicProfile);
+
+  const cgpaValue = isVerified
+    ? (studentProfile?.cgpa ? `${studentProfile.cgpa} / ${studentProfile.cgpaScale || 10.0}` : 'Not Set in DB')
+    : hasProfileContext
+      ? 'Not Registered'
+      : '8.7 / 10.0';
+
+  const skillsList = isVerified
+    ? (studentProfile?.skills?.length > 0 ? studentProfile.skills.slice(0, 4).join(', ') : 'No skills in DB')
+    : 'React, Node, Python, SQL';
+
+  const skillsCount = isVerified
+    ? `${studentProfile?.skills?.length || 0} Verified Skills`
+    : '12 Stack Matrix';
+
+  const projectsValue = isVerified
+    ? `${studentProfile?.projectsCount || 0} Core Projects`
+    : '4 Core Projects';
+
+  const internshipsValue = isVerified
+    ? `${studentProfile?.internshipsCount || 0} Internships`
+    : '2 Internships';
+
   const profileCards = [
     {
       icon: GraduationCap,
       title: 'CGPA & Academics',
-      value: '8.7 / 10.0',
-      detail: 'Consistent Top Tier',
+      value: cgpaValue,
+      detail: isVerified
+        ? 'Verified from Supabase DB'
+        : hasProfileContext
+          ? 'student_profiles record pending'
+          : 'Consistent Top Tier',
       color: 'bg-[#0B2A52]',
       textColor: 'text-white'
     },
     {
       icon: Code2,
       title: 'Technical Skills',
-      value: '12 Stack Matrix',
-      detail: 'React, Node, Python, SQL',
+      value: skillsCount,
+      detail: skillsList,
       color: 'bg-white',
       textColor: 'text-[#0B2A52]'
     },
     {
       icon: FolderGit2,
       title: 'Projects Portfolio',
-      value: '4 Core Projects',
-      detail: 'Full-Stack & Cloud Architecture',
+      value: projectsValue,
+      detail: isVerified ? 'Queried from student_experiences' : 'Full-Stack & Cloud Architecture',
       color: 'bg-white',
       textColor: 'text-[#0B2A52]'
     },
     {
       icon: Briefcase,
       title: 'Internships',
-      value: '2 Internships',
-      detail: 'Software Engineering Experience',
+      value: internshipsValue,
+      detail: isVerified ? 'Queried from student_experiences' : 'Software Engineering Experience',
       color: 'bg-white',
       textColor: 'text-[#0B2A52]'
     },
@@ -48,9 +77,9 @@ const Stage1Profile = () => {
   ];
 
   return (
-    <div className="py-20 bg-gradient-to-b from-[#F7FAFF] to-white relative overflow-hidden">
+    <div className={`py-20 relative overflow-hidden ${hasProfileContext ? 'bg-transparent' : 'bg-gradient-to-b from-[#F7FAFF] to-white'}`}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        
+
         {/* Section Heading */}
         <SectionHeading
           badge="STAGE 1 — INPUT YOUR DATA"
