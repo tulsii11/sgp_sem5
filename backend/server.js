@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
 import placementRoutes from './routes/placementRoutes.js';
+import authRoutes from './routes/authRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,6 +31,7 @@ app.use(cors());
 app.use(express.json());
 
 // API Routes
+app.use('/api/auth', authRoutes);
 app.use('/api', placementRoutes);
 
 // Health Check Endpoint
@@ -38,6 +40,16 @@ app.get('/', (req, res) => {
     status: 'online',
     message: 'CampusHire Backend API Server is running simultaneously 🚀',
     timestamp: new Date().toISOString()
+  });
+});
+
+// Express Error Handler (prevents HTML error responses or unhandled body-parser crashes)
+app.use((err, _req, res, _next) => {
+  const status = err?.status || err?.statusCode || 500;
+  return res.status(status).json({
+    success: false,
+    code: err?.type === 'entity.parse.failed' ? 'INVALID_JSON' : 'SERVER_ERROR',
+    error: status === 400 ? 'Invalid JSON request payload.' : 'Internal server error.'
   });
 });
 

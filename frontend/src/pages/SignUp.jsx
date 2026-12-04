@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import Logo from '../components/Logo';
 import { ArrowLeft, CheckCircle2, ShieldCheck, Eye, EyeOff, Mail, Lock, User, GraduationCap, Sparkles, Building2, Clock } from 'lucide-react';
@@ -10,7 +10,12 @@ import { validatePassword, registerWithCredentials, validateEmail } from '../ser
 
 const SignUp = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
   const { refreshProfile, isConfigured } = useAuth();
+
+  const initialRoleParam = (searchParams.get('role') || location.state?.role || '').toString().toLowerCase();
+  const initialRole = initialRoleParam === 'company' ? 'company' : 'student';
 
   // Form Field Values
   const [name, setName] = useState('');
@@ -24,7 +29,7 @@ const SignUp = () => {
   const [loading, setLoading] = useState(false);
   const [emailConfirmationNeeded, setEmailConfirmationNeeded] = useState(false);
   const [companyPendingApproval, setCompanyPendingApproval] = useState(false);
-  const [role, setRole] = useState('student'); // 'student' | 'company'
+  const [role, setRole] = useState(initialRole); // 'student' | 'company'
 
   const currentMascot = role === 'company' ? adminMascotImg : mascotImg;
 
@@ -144,18 +149,11 @@ const SignUp = () => {
         return;
       }
 
-      // Check if email confirmation is required by Supabase Auth configuration
-      if (result.emailConfirmationRequired) {
+      // Handle email confirmation & company TPO approval states cleanly (companies may require both)
+      if (result.emailConfirmationRequired || result.companyPendingApproval) {
         setLoading(false);
-        setEmailConfirmationNeeded(true);
-        setStep('flipped');
-        return;
-      }
-
-      // Company accounts begin with approval_status = 'pending' and require TPO approval before access
-      if (result.companyPendingApproval) {
-        setLoading(false);
-        setCompanyPendingApproval(true);
+        setEmailConfirmationNeeded(Boolean(result.emailConfirmationRequired));
+        setCompanyPendingApproval(Boolean(result.companyPendingApproval));
         setStep('flipped');
         return;
       }
@@ -594,7 +592,38 @@ const SignUp = () => {
 
                 {/* BACK OF CARD: FLIPPED STATE */}
                 <div className={step === 'flipped' ? 'block [transform:rotateY(180deg)] my-auto flex-1 flex flex-col justify-center' : 'hidden'}>
-                  {emailConfirmationNeeded ? (
+                  {companyPendingApproval ? (
+                    <div className="text-center py-6 flex flex-col items-center justify-center">
+                      <Logo size="md" variant="full" className="justify-center mb-6" />
+
+                      <motion.div
+                        initial={{ scale: 0 }}
+                        animate={{ scale: 1 }}
+                        transition={{ type: 'spring', stiffness: 200, delay: 0.2 }}
+                        className="w-16 h-16 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-xl shadow-amber-500/30 mb-5"
+                      >
+                        <Clock className="w-8 h-8" />
+                      </motion.div>
+
+                      <h3 className="text-2xl font-extrabold text-[#0B2A52] tracking-tight">
+                        {emailConfirmationNeeded ? 'Verify Email & Await Approval' : 'Pending TPO Approval'}
+                      </h3>
+
+                      <p className="text-xs text-slate-600 font-semibold mt-2 px-4 max-w-xs leading-relaxed text-center">
+                        {emailConfirmationNeeded
+                          ? 'Your company account has been created. Please verify your email using the link sent to your inbox, then wait for College Placement Cell approval before signing in.'
+                          : 'Your company account has been created and is awaiting approval by the College Placement Cell before sign-in is enabled.'}
+                      </p>
+
+                      <button
+                        type="button"
+                        onClick={() => navigate('/login')}
+                        className="mt-6 px-6 py-2.5 bg-[#031B3A] text-white rounded-xl text-xs font-bold hover:bg-[#072852] transition-all shadow-md active:scale-[0.99] cursor-pointer"
+                      >
+                        Go to Login
+                      </button>
+                    </div>
+                  ) : emailConfirmationNeeded ? (
                     <div className="text-center py-6 flex flex-col items-center justify-center">
                       <Logo size="md" variant="full" className="justify-center mb-6" />
 
@@ -613,35 +642,6 @@ const SignUp = () => {
 
                       <p className="text-xs text-slate-600 font-semibold mt-2 px-4 max-w-xs leading-relaxed text-center">
                         Account created successfully. Please verify your email before signing in.
-                      </p>
-
-                      <button
-                        type="button"
-                        onClick={() => navigate('/login')}
-                        className="mt-6 px-6 py-2.5 bg-[#031B3A] text-white rounded-xl text-xs font-bold hover:bg-[#072852] transition-all shadow-md active:scale-[0.99] cursor-pointer"
-                      >
-                        Go to Login
-                      </button>
-                    </div>
-                  ) : companyPendingApproval ? (
-                    <div className="text-center py-6 flex flex-col items-center justify-center">
-                      <Logo size="md" variant="full" className="justify-center mb-6" />
-
-                      <motion.div
-                        initial={{ scale: 0 }}
-                        animate={{ scale: 1 }}
-                        transition={{ type: 'spring', stiffness: 200, delay: 0.2 }}
-                        className="w-16 h-16 rounded-full bg-amber-500 text-white flex items-center justify-center shadow-xl shadow-amber-500/30 mb-5"
-                      >
-                        <Clock className="w-8 h-8" />
-                      </motion.div>
-
-                      <h3 className="text-2xl font-extrabold text-[#0B2A52] tracking-tight">
-                        Pending TPO Approval
-                      </h3>
-
-                      <p className="text-xs text-slate-600 font-semibold mt-2 px-4 max-w-xs leading-relaxed text-center">
-                        Your company account has been created and is awaiting approval by the College Placement Cell before sign-in is enabled.
                       </p>
 
                       <button

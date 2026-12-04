@@ -4,6 +4,7 @@ import MainLayout from '../layouts/MainLayout';
 import Landing from '../pages/Landing';
 import Login from '../pages/Login';
 import SignUp from '../pages/SignUp';
+import VerifyEmail from '../pages/VerifyEmail';
 import Dashboard from '../pages/Dashboard';
 import ProtectedRoute from '../components/ProtectedRoute';
 
@@ -25,6 +26,9 @@ const AppRoutes = () => {
 
       {/* Sign Up Page */}
       <Route path="/signup" element={<SignUp />} />
+
+      {/* Email Verification Callback */}
+      <Route path="/verify-email" element={<VerifyEmail />} />
 
       {/* Protected Student Dashboard Route */}
       <Route

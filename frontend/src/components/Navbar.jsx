@@ -22,9 +22,9 @@ const Navbar = () => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
-  // Handle hash scrolling on page load or location change
+  // Handle hash scrolling on page load or location change (only for safe DOM element IDs, never auth callback hashes)
   useEffect(() => {
-    if (location.pathname === '/' && location.hash) {
+    if (location.pathname === '/' && location.hash && /^#[A-Za-z_][A-Za-z0-9_-]*$/.test(location.hash)) {
       setTimeout(() => {
         const element = document.querySelector(location.hash);
         if (element) {

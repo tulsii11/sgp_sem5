@@ -6,7 +6,7 @@ import { ArrowLeft, CheckCircle2, ShieldCheck, Eye, EyeOff, Mail, Lock, User, Cr
 import { useAuth } from '../context/AuthContext';
 import mascotImg from '../assets/mascot.png';
 import adminMascotImg from '../assets/admin-mascot.png';
-import { loginWithCredentials } from '../services/authService';
+import { loginWithCredentials, resendVerification } from '../services/authService';
 
 const Login = () => {
   const navigate = useNavigate();
@@ -23,6 +23,8 @@ const Login = () => {
   // Validation, Loading & Error State
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [emailNotConfirmed, setEmailNotConfirmed] = useState(false);
+  const [resendMsg, setResendMsg] = useState('');
   const [authProfile, setAuthProfile] = useState(null);
 
   useEffect(() => {
@@ -102,6 +104,8 @@ const Login = () => {
     }
 
     setErrorMsg('');
+    setEmailNotConfirmed(false);
+    setResendMsg('');
     setLoading(true);
 
     try {
@@ -109,6 +113,7 @@ const Login = () => {
 
       if (!result.success) {
         setErrorMsg(result.error);
+        setEmailNotConfirmed(Boolean(result.emailNotConfirmed));
         setLoading(false);
         return;
       }
@@ -441,10 +446,27 @@ const Login = () => {
                     {errorMsg && (
                       <div
                         role="alert"
-                        className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs font-semibold text-red-600 flex items-start gap-2 shadow-sm animate-fadeIn"
+                        className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs font-semibold text-red-600 flex flex-col gap-1.5 shadow-sm animate-fadeIn"
                       >
-                        <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-                        <span className="flex-1 leading-relaxed">{errorMsg}</span>
+                        <div className="flex items-start gap-2">
+                          <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+                          <span className="flex-1 leading-relaxed">{errorMsg}</span>
+                        </div>
+                        {emailNotConfirmed && email && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const resendRes = await resendVerification(email);
+                              setResendMsg(resendRes.success ? resendRes.message : resendRes.error);
+                            }}
+                            className="self-start ml-6 text-[11px] font-bold text-[#0B2A52] hover:text-[#18B7C9] underline cursor-pointer"
+                          >
+                            Resend verification email
+                          </button>
+                        )}
+                        {resendMsg && (
+                          <span className="ml-6 text-[11px] font-medium text-slate-600">{resendMsg}</span>
+                        )}
                       </div>
                     )}
 
@@ -550,7 +572,7 @@ const Login = () => {
                           Don't have an account?{' '}
                           <button
                             type="button"
-                            onClick={() => navigate('/signup')}
+                            onClick={() => navigate(`/signup?role=${role === 'company' ? 'company' : 'student'}`, { state: { role: role === 'company' ? 'company' : 'student' } })}
                             className="text-[#18B7C9] font-bold hover:underline cursor-pointer"
                           >
                             Sign up

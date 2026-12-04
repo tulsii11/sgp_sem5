@@ -1,13 +1,15 @@
-// Controller for CampusHire Backend API endpoints
+import { getSupabaseAdmin, isSupabaseConfigured } from '../lib/supabaseAdmin.js';
+import { logAuditEvent } from '../lib/auditLogger.js';
 
 /**
- * Validates academic profile input payload.
+ * Validates academic profile input payload against live student_profiles columns.
+ * Rejects explicitly supplied empty strings for required fields on update.
  *
  * @param {object} body - Request body
  * @param {boolean} [isUpdate=false] - Whether this is a partial or full update
  * @returns {{ isValid: boolean, errors: string[], data: object }}
  */
-const validateAcademicProfileInput = (body, isUpdate = false) => {
+export const validateAcademicProfileInput = (body = {}, isUpdate = false) => {
   const {
     collegeName, college_name,
     degree,
@@ -17,17 +19,23 @@ const validateAcademicProfileInput = (body, isUpdate = false) => {
     cgpaScale, cgpa_scale
   } = body;
 
+  const hasCollege = collegeName !== undefined || college_name !== undefined;
+  const hasDegree = degree !== undefined;
+  const hasBranch = branch !== undefined;
+  const hasYear = graduationYear !== undefined || graduation_year !== undefined;
+  const hasCgpa = cgpa !== undefined;
+  const hasScale = cgpaScale !== undefined || cgpa_scale !== undefined;
+
   const resolvedCollege = (collegeName !== undefined ? collegeName : (college_name !== undefined ? college_name : '')).toString().trim();
   const resolvedDegree = (degree !== undefined ? degree : '').toString().trim();
   const resolvedBranch = (branch !== undefined ? branch : '').toString().trim();
   const rawYear = graduationYear !== undefined ? graduationYear : graduation_year;
-  const rawCgpa = cgpa !== undefined ? cgpa : null;
+  const rawCgpa = cgpa;
   const rawScale = cgpaScale !== undefined ? cgpaScale : (cgpa_scale !== undefined ? cgpa_scale : 10.0);
 
   const errors = [];
 
-  // College Name validation
-  if (!isUpdate || resolvedCollege) {
+  if (!isUpdate || hasCollege) {
     if (!resolvedCollege) {
       errors.push('College or University name is required.');
     } else if (resolvedCollege.length > 200) {
@@ -35,8 +43,7 @@ const validateAcademicProfileInput = (body, isUpdate = false) => {
     }
   }
 
-  // Degree validation
-  if (!isUpdate || resolvedDegree) {
+  if (!isUpdate || hasDegree) {
     if (!resolvedDegree) {
       errors.push('Degree program is required (e.g. B.Tech, B.E., MCA).');
     } else if (resolvedDegree.length > 100) {
@@ -44,8 +51,7 @@ const validateAcademicProfileInput = (body, isUpdate = false) => {
     }
   }
 
-  // Branch validation
-  if (!isUpdate || resolvedBranch) {
+  if (!isUpdate || hasBranch) {
     if (!resolvedBranch) {
       errors.push('Academic branch or discipline is required.');
     } else if (resolvedBranch.length > 100) {
@@ -53,34 +59,34 @@ const validateAcademicProfileInput = (body, isUpdate = false) => {
     }
   }
 
-  // Graduation Year validation
   let gradYearInt = null;
-  if (rawYear !== undefined && rawYear !== null && rawYear !== '') {
-    gradYearInt = parseInt(rawYear, 10);
-    if (isNaN(gradYearInt) || gradYearInt < 2000 || gradYearInt > 2100) {
-      errors.push('Graduation year must be a valid 4-digit year between 2000 and 2100.');
+  if (hasYear && rawYear !== null && rawYear !== '') {
+    gradYearInt = Number(rawYear);
+    if (!Number.isInteger(gradYearInt) || gradYearInt < 2000 || gradYearInt > 2100) {
+      errors.push('Graduation year must be a valid 4-digit integer between 2000 and 2100.');
     }
-  } else if (!isUpdate) {
+  } else if (!isUpdate || hasYear) {
     errors.push('Graduation year is required.');
   }
 
-  // Scale validation
-  let scaleNum = 10.0;
-  if (rawScale !== undefined && rawScale !== null && rawScale !== '') {
-    scaleNum = parseFloat(rawScale);
-    if (isNaN(scaleNum) || scaleNum <= 0 || scaleNum > 100) {
+  let scaleNum = null;
+  if (!isUpdate || hasScale) {
+    const candidateScale = rawScale !== undefined && rawScale !== null && rawScale !== '' ? Number(rawScale) : (isUpdate ? null : 10.0);
+    if (candidateScale === null || Number.isNaN(candidateScale) || candidateScale <= 0 || candidateScale > 100) {
       errors.push('CGPA scale must be a positive number (typically 10.0 or 4.0).');
+    } else {
+      scaleNum = candidateScale;
     }
   }
 
-  // CGPA validation
   let cgpaNum = null;
-  if (rawCgpa !== undefined && rawCgpa !== null && rawCgpa !== '') {
-    cgpaNum = parseFloat(rawCgpa);
-    if (isNaN(cgpaNum) || cgpaNum < 0 || cgpaNum > scaleNum) {
-      errors.push(`CGPA must be a valid number between 0.0 and ${scaleNum}.`);
+  const effectiveMaxScale = scaleNum !== null ? scaleNum : 100;
+  if (hasCgpa && rawCgpa !== null && rawCgpa !== '') {
+    cgpaNum = Number(rawCgpa);
+    if (Number.isNaN(cgpaNum) || cgpaNum < 0 || cgpaNum > effectiveMaxScale) {
+      errors.push(`CGPA must be a valid number between 0.0 and ${effectiveMaxScale}.`);
     }
-  } else if (!isUpdate) {
+  } else if (!isUpdate || hasCgpa) {
     errors.push('CGPA is required.');
   }
 
@@ -88,421 +94,691 @@ const validateAcademicProfileInput = (body, isUpdate = false) => {
     isValid: errors.length === 0,
     errors,
     data: {
-      college_name: resolvedCollege,
-      degree: resolvedDegree,
-      branch: resolvedBranch,
-      graduation_year: gradYearInt,
-      cgpa: cgpaNum,
-      cgpa_scale: scaleNum
+      ...(hasCollege ? { college_name: resolvedCollege } : {}),
+      ...(hasDegree ? { degree: resolvedDegree } : {}),
+      ...(hasBranch ? { branch: resolvedBranch } : {}),
+      ...(hasYear ? { graduation_year: gradYearInt } : {}),
+      ...(hasCgpa ? { cgpa: cgpaNum } : {}),
+      ...(!isUpdate || hasScale ? { cgpa_scale: scaleNum ?? 10.0 } : {})
     }
   };
 };
 
-export const getHealthCheck = (req, res) => {
-  res.json({
-    status: 'success',
-    service: 'CampusHire Express API',
-    uptime: process.uptime(),
-    timestamp: new Date().toISOString()
-  });
+const toNumberOrNull = (val) => {
+  if (val === null || val === undefined || val === '') return null;
+  const parsed = Number(val);
+  return Number.isNaN(parsed) ? null : parsed;
+};
+
+const normalizeCgpaToTenScale = (cgpa, scale = 10.0) => {
+  if (cgpa === null || cgpa === undefined) return null;
+  const safeScale = scale && scale > 0 ? scale : 10.0;
+  return Number(((cgpa / safeScale) * 10.0).toFixed(2));
+};
+
+const computeProfileCompletion = (dbProfile, { skillsCount, experiencesCount, resumesCount }) => {
+  let score = 20; // Base authenticated student account
+  if (dbProfile.college_name) score += 15;
+  if (dbProfile.degree && dbProfile.branch) score += 15;
+  if (dbProfile.graduation_year) score += 10;
+  if (dbProfile.cgpa !== null && dbProfile.cgpa !== undefined) score += 15;
+  if (skillsCount > 0) score += 10;
+  if (experiencesCount > 0) score += 10;
+  if (resumesCount > 0) score += 5;
+  return Math.min(score, 100);
 };
 
 /**
- * Retrieve the authenticated student's academic profile from student_profiles.
+ * Factory creating database-safe placement & student profile handlers.
+ * Uses server-side supabaseAdmin scoped strictly to verified req.user.id from requireAuth/requireRole
+ * so operations remain compatible with RLS-enabled PostgreSQL tables lacking authenticated write grants.
  */
-export const getStudentProfile = async (req, res) => {
-  if (!req.user || !req.supabase) {
-    return res.status(401).json({
-      success: false,
-      error: 'Authentication required'
-    });
-  }
-
-  try {
-    const { data: dbProfile, error } = await req.supabase
-      .from('student_profiles')
-      .select('id, student_id, college_name, degree, branch, graduation_year, cgpa, cgpa_scale, created_at, updated_at')
-      .eq('student_id', req.user.id)
-      .maybeSingle();
-
-    if (error && error.code !== 'PGRST116') {
-      return res.status(500).json({
-        success: false,
-        error: `Database failure querying student profile: ${error.message}`
-      });
+export const createPlacementController = ({
+  getAdmin = getSupabaseAdmin,
+  isConfigured = isSupabaseConfigured,
+  auditLog = logAuditEvent
+} = {}) => {
+  const resolveDbClient = (req) => {
+    if (isConfigured()) {
+      return getAdmin();
     }
+    return req.supabase || null;
+  };
 
-    if (!dbProfile) {
-      return res.status(404).json({
-        success: false,
-        hasAcademicProfile: false,
-        message: 'No student academic profile found for this account. Profile creation required.'
-      });
-    }
+  const fetchStudentEcosystemSummary = async (db, studentProfileId) => {
+    const [skillsRes, expRes, backlogRes, prefRes, resumeRes] = await Promise.all([
+      db.from('student_skills')
+        .select('proficiency_level, skills(id, skill_name, normalized_name, category)')
+        .eq('student_id', studentProfileId),
+      db.from('student_experiences')
+        .select('id, experience_type, title, organization_name, is_current, start_date, end_date')
+        .eq('student_id', studentProfileId),
+      db.from('student_backlogs')
+        .select('id, subject_name, semester, status')
+        .eq('student_id', studentProfileId),
+      db.from('student_job_preferences')
+        .select('id, preference_type, preference_value')
+        .eq('student_id', studentProfileId),
+      db.from('resumes')
+        .select('id, file_name, file_type, file_size_bytes, is_active, ats_score, uploaded_at')
+        .eq('student_id', studentProfileId)
+        .eq('is_active', true)
+        .order('uploaded_at', { ascending: false })
+        .limit(1)
+    ]);
 
-    // Query associated skills
-    const { data: skillRows } = await req.supabase
-      .from('student_skills')
-      .select('proficiency_level, skills(skill_name)')
-      .eq('student_id', dbProfile.id);
+    const warnings = [];
+    if (skillsRes.error) warnings.push(`student_skills: ${skillsRes.error.message}`);
+    if (expRes.error) warnings.push(`student_experiences: ${expRes.error.message}`);
+    if (backlogRes.error) warnings.push(`student_backlogs: ${backlogRes.error.message}`);
+    if (prefRes.error) warnings.push(`student_job_preferences: ${prefRes.error.message}`);
+    if (resumeRes.error) warnings.push(`resumes: ${resumeRes.error.message}`);
 
-    const skillNames = skillRows?.map(s => s.skills?.skill_name).filter(Boolean) || [];
+    const skillRows = skillsRes.data || [];
+    const expRows = expRes.data || [];
+    const backlogRows = backlogRes.data || [];
+    const prefRows = prefRes.data || [];
+    const activeResume = resumeRes.data?.[0] || null;
 
-    // Query experiences
-    const { data: expRows } = await req.supabase
-      .from('student_experiences')
-      .select('experience_type')
-      .eq('student_id', dbProfile.id);
+    const skillNames = skillRows.map((s) => s.skills?.skill_name).filter(Boolean);
+    const projectsCount = expRows.filter((e) => e.experience_type?.toLowerCase().includes('project')).length;
+    const internshipsCount = expRows.filter((e) => e.experience_type?.toLowerCase().includes('internship')).length;
+    const activeBacklogsCount = backlogRows.filter((b) => b.status === 'active').length;
 
-    const projectsCount = expRows?.filter(e => e.experience_type?.toLowerCase().includes('project')).length || 0;
-    const internshipsCount = expRows?.filter(e => e.experience_type?.toLowerCase().includes('internship')).length || 0;
-
-    return res.json({
-      success: true,
-      fromDatabase: true,
-      hasAcademicProfile: true,
-      student: {
-        id: dbProfile.id,
-        studentId: dbProfile.student_id,
-        name: req.user.fullName || 'Student',
-        email: req.user.email,
-        collegeName: dbProfile.college_name,
-        university: dbProfile.college_name,
-        degree: dbProfile.degree,
-        branch: dbProfile.branch,
-        graduationYear: dbProfile.graduation_year,
-        batch: dbProfile.graduation_year ? `${dbProfile.graduation_year} Batch` : null,
-        cgpa: dbProfile.cgpa ? parseFloat(dbProfile.cgpa) : null,
-        cgpaScale: dbProfile.cgpa_scale ? parseFloat(dbProfile.cgpa_scale) : 10.0,
-        skills: skillNames,
-        projectsCount,
-        internshipsCount,
-        createdAt: dbProfile.created_at,
-        updatedAt: dbProfile.updated_at,
-        profileCompletion: dbProfile.cgpa ? 85 : 50
-      }
-    });
-  } catch (err) {
-    return res.status(500).json({
-      success: false,
-      error: `Unexpected error reading student profile: ${err.message}`
-    });
-  }
-};
-
-/**
- * Create a new student academic profile in student_profiles.
- */
-export const createStudentProfile = async (req, res) => {
-  if (!req.user || !req.supabase) {
-    return res.status(401).json({
-      success: false,
-      error: 'Authentication required'
-    });
-  }
-
-  const validation = validateAcademicProfileInput(req.body, false);
-  if (!validation.isValid) {
-    return res.status(400).json({
-      success: false,
-      error: validation.errors.join(' ')
-    });
-  }
-
-  try {
-    // Check if profile already exists to prevent duplicate creation
-    const { data: existing, error: checkErr } = await req.supabase
-      .from('student_profiles')
-      .select('id')
-      .eq('student_id', req.user.id)
-      .maybeSingle();
-
-    if (checkErr && checkErr.code !== 'PGRST116') {
-      return res.status(500).json({
-        success: false,
-        error: `Database check failure: ${checkErr.message}`
-      });
-    }
-
-    if (existing) {
-      return res.status(409).json({
-        success: false,
-        error: 'An academic profile already exists for this student. Use PUT to update your profile.',
-        profileId: existing.id
-      });
-    }
-
-    const { data: createdProfile, error: insertErr } = await req.supabase
-      .from('student_profiles')
-      .insert({
-        student_id: req.user.id,
-        college_name: validation.data.college_name,
-        degree: validation.data.degree,
-        branch: validation.data.branch,
-        graduation_year: validation.data.graduation_year,
-        cgpa: validation.data.cgpa,
-        cgpa_scale: validation.data.cgpa_scale,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
-      })
-      .select()
-      .single();
-
-    if (insertErr) {
-      if (insertErr.code === '23505') {
-        return res.status(409).json({
-          success: false,
-          error: 'An academic profile already exists for this student account.'
-        });
-      }
-      return res.status(500).json({
-        success: false,
-        error: `Database failure creating academic profile: ${insertErr.message}`
-      });
-    }
-
-    return res.status(201).json({
-      success: true,
-      message: 'Academic profile created successfully.',
-      student: {
-        id: createdProfile.id,
-        studentId: createdProfile.student_id,
-        collegeName: createdProfile.college_name,
-        university: createdProfile.college_name,
-        degree: createdProfile.degree,
-        branch: createdProfile.branch,
-        graduationYear: createdProfile.graduation_year,
-        batch: createdProfile.graduation_year ? `${createdProfile.graduation_year} Batch` : null,
-        cgpa: parseFloat(createdProfile.cgpa),
-        cgpaScale: parseFloat(createdProfile.cgpa_scale),
-        skills: [],
-        projectsCount: 0,
-        internshipsCount: 0,
-        createdAt: createdProfile.created_at,
-        updatedAt: createdProfile.updated_at
-      }
-    });
-  } catch (err) {
-    return res.status(500).json({
-      success: false,
-      error: `Unexpected error creating profile: ${err.message}`
-    });
-  }
-};
-
-/**
- * Update an existing student academic profile.
- */
-export const updateStudentProfile = async (req, res) => {
-  if (!req.user || !req.supabase) {
-    return res.status(401).json({
-      success: false,
-      error: 'Authentication required'
-    });
-  }
-
-  const validation = validateAcademicProfileInput(req.body, true);
-  if (!validation.isValid) {
-    return res.status(400).json({
-      success: false,
-      error: validation.errors.join(' ')
-    });
-  }
-
-  try {
-    const { data: existing, error: checkErr } = await req.supabase
-      .from('student_profiles')
-      .select('id, college_name, degree, branch, graduation_year, cgpa, cgpa_scale')
-      .eq('student_id', req.user.id)
-      .maybeSingle();
-
-    if (checkErr && checkErr.code !== 'PGRST116') {
-      return res.status(500).json({
-        success: false,
-        error: `Database check failure: ${checkErr.message}`
-      });
-    }
-
-    if (!existing) {
-      return res.status(404).json({
-        success: false,
-        error: 'No academic profile found to update. Please create your profile first.'
-      });
-    }
-
-    const updatedFields = {
-      college_name: validation.data.college_name || existing.college_name,
-      degree: validation.data.degree || existing.degree,
-      branch: validation.data.branch || existing.branch,
-      graduation_year: validation.data.graduation_year !== null ? validation.data.graduation_year : existing.graduation_year,
-      cgpa: validation.data.cgpa !== null ? validation.data.cgpa : existing.cgpa,
-      cgpa_scale: validation.data.cgpa_scale !== null ? validation.data.cgpa_scale : existing.cgpa_scale,
-      updated_at: new Date().toISOString()
+    return {
+      skillNames,
+      skillDetails: skillRows.map((s) => ({
+        id: s.skills?.id || null,
+        name: s.skills?.skill_name || null,
+        category: s.skills?.category || null,
+        proficiencyLevel: s.proficiency_level
+      })).filter((s) => s.name),
+      experiences: expRows,
+      projectsCount,
+      internshipsCount,
+      backlogsCount: backlogRows.length,
+      activeBacklogsCount,
+      preferences: prefRows,
+      activeResume,
+      warnings
     };
+  };
 
-    const { data: updatedProfile, error: updateErr } = await req.supabase
-      .from('student_profiles')
-      .update(updatedFields)
-      .eq('student_id', req.user.id)
-      .select()
-      .single();
+  const getHealthCheck = (_req, res) => {
+    res.json({
+      status: 'success',
+      service: 'CampusHire Express API',
+      uptime: process.uptime(),
+      timestamp: new Date().toISOString()
+    });
+  };
 
-    if (updateErr) {
-      return res.status(500).json({
+  /**
+   * Retrieve the authenticated student's academic profile and relational summary.
+   */
+  const getStudentProfile = async (req, res) => {
+    if (!req.user?.id) {
+      return res.status(401).json({
         success: false,
-        error: `Database failure updating profile: ${updateErr.message}`
+        error: 'Authentication required'
       });
     }
 
-    return res.json({
-      success: true,
-      message: 'Academic profile updated successfully.',
-      student: {
-        id: updatedProfile.id,
-        studentId: updatedProfile.student_id,
-        collegeName: updatedProfile.college_name,
-        university: updatedProfile.college_name,
-        degree: updatedProfile.degree,
-        branch: updatedProfile.branch,
-        graduationYear: updatedProfile.graduation_year,
-        batch: updatedProfile.graduation_year ? `${updatedProfile.graduation_year} Batch` : null,
-        cgpa: parseFloat(updatedProfile.cgpa),
-        cgpaScale: parseFloat(updatedProfile.cgpa_scale),
-        updatedAt: updatedProfile.updated_at
-      }
-    });
-  } catch (err) {
-    return res.status(500).json({
-      success: false,
-      error: `Unexpected error updating profile: ${err.message}`
-    });
-  }
-};
+    const db = resolveDbClient(req);
+    if (!db) {
+      return res.status(503).json({
+        success: false,
+        error: 'Database service unavailable.'
+      });
+    }
 
-/**
- * Predict placement readiness and persist prediction to placement_predictions.
- */
-export const predictPlacement = async (req, res) => {
-  const { cgpa, techSkills, projectsCount, internshipsCount } = req.body;
-
-  let effectiveCgpa = cgpa !== undefined ? cgpa : null;
-  let databaseSaved = false;
-  let databaseNote = null;
-
-  // If user is authenticated, query their student profile
-  if (req.user && req.supabase) {
     try {
-      const { data: studentProf, error: profErr } = await req.supabase
+      const { data: dbProfile, error } = await db
         .from('student_profiles')
-        .select('id, cgpa')
+        .select('id, student_id, college_name, degree, branch, graduation_year, cgpa, cgpa_scale, created_at, updated_at')
         .eq('student_id', req.user.id)
         .maybeSingle();
 
-      if (profErr && profErr.code !== 'PGRST116') {
-        databaseNote = `student_profile lookup: ${profErr.message}`;
-      } else if (studentProf?.id) {
-        if (effectiveCgpa === null || effectiveCgpa === undefined) {
-          effectiveCgpa = studentProf.cgpa ? parseFloat(studentProf.cgpa) : 8.0;
-        }
-
-        // Statistical calculation / ML model scoring
-        const baseScore = (effectiveCgpa ? effectiveCgpa * 8 : 65);
-        const projectBonus = (projectsCount || 0) * 4;
-        const internshipBonus = (internshipsCount || 0) * 5;
-        const probability = Math.min(Math.round(baseScore + projectBonus + internshipBonus), 98);
-        const readinessLabel = probability >= 80 ? 'High Placement Potential' : 'Moderate Readiness';
-
-        const { error: upsertErr } = await req.supabase.from('placement_predictions').upsert(
-          {
-            student_id: studentProf.id,
-            prediction_label: readinessLabel,
-            placement_probability: probability,
-            confidence: 94.2,
-            model_version: 'v1.0.0-statistical',
-            model_output: {
-              cgpa: effectiveCgpa,
-              techSkills: techSkills || [],
-              projectsCount: projectsCount || 0,
-              internshipsCount: internshipsCount || 0,
-              targetPackage: '8 - 14 LPA'
-            },
-            updated_at: new Date().toISOString()
-          },
-          { onConflict: 'student_id' }
-        );
-
-        if (!upsertErr) {
-          databaseSaved = true;
-          databaseNote = 'Prediction successfully persisted to database.';
-        } else {
-          databaseNote = `prediction upsert: ${upsertErr.message}`;
-        }
-
-        return res.json({
-          success: true,
-          student: {
-            id: req.user?.id,
-            studentProfileId: studentProf.id,
-            email: req.user?.email,
-            cgpa: effectiveCgpa,
-            techSkills: techSkills || [],
-            projectsCount: projectsCount || 0,
-            internshipsCount: internshipsCount || 0
-          },
-          prediction: {
-            placementProbability: `${probability}%`,
-            readinessLevel: readinessLabel,
-            targetPackage: '8 - 14 LPA',
-            targetCompanyTiers: ['Tier-1 Product', 'Systems Consulting'],
-            estimatedConfidence: '94.2%'
-          },
-          skillGapAnalysis: {
-            isBenchmarkTemplate: true,
-            topStrengths: ['Full-Stack Web Dev', 'Problem Solving'],
-            recommendedGaps: ['System Design', 'Leadership Pitch']
-          },
-          databaseSaved,
-          ...(databaseNote ? { databaseNote } : {})
+      if (error && error.code !== 'PGRST116') {
+        return res.status(500).json({
+          success: false,
+          error: `Database failure querying student profile: ${error.message}`
         });
-      } else {
-        databaseNote = 'No student_profile record exists for this user yet. Prediction computed in-memory.';
       }
-    } catch (dbErr) {
-      databaseNote = dbErr.message;
+
+      if (!dbProfile) {
+        return res.status(404).json({
+          success: false,
+          hasAcademicProfile: false,
+          message: 'No student academic profile found for this account. Profile creation required.'
+        });
+      }
+
+      const summary = await fetchStudentEcosystemSummary(db, dbProfile.id);
+
+      const cgpaVal = toNumberOrNull(dbProfile.cgpa);
+      const scaleVal = toNumberOrNull(dbProfile.cgpa_scale) ?? 10.0;
+
+      return res.json({
+        success: true,
+        fromDatabase: true,
+        hasAcademicProfile: true,
+        student: {
+          id: dbProfile.id,
+          studentId: dbProfile.student_id,
+          name: req.user.fullName || 'Student',
+          email: req.user.email,
+          collegeName: dbProfile.college_name,
+          university: dbProfile.college_name,
+          degree: dbProfile.degree,
+          branch: dbProfile.branch,
+          graduationYear: dbProfile.graduation_year,
+          batch: dbProfile.graduation_year ? `${dbProfile.graduation_year} Batch` : null,
+          cgpa: cgpaVal,
+          cgpaScale: scaleVal,
+          skills: summary.skillNames,
+          skillDetails: summary.skillDetails,
+          projectsCount: summary.projectsCount,
+          internshipsCount: summary.internshipsCount,
+          activeBacklogsCount: summary.activeBacklogsCount,
+          backlogsCount: summary.backlogsCount,
+          preferences: summary.preferences,
+          activeResume: summary.activeResume,
+          createdAt: dbProfile.created_at,
+          updatedAt: dbProfile.updated_at,
+          profileCompletion: computeProfileCompletion(dbProfile, {
+            skillsCount: summary.skillNames.length,
+            experiencesCount: summary.experiences.length,
+            resumesCount: summary.activeResume ? 1 : 0
+          })
+        },
+        ...(summary.warnings.length > 0 ? { queryWarnings: summary.warnings } : {})
+      });
+    } catch (err) {
+      return res.status(500).json({
+        success: false,
+        error: `Unexpected error reading student profile: ${err.message}`
+      });
     }
-  }
+  };
 
-  // Statistical calculation fallback when no student_profile exists yet
-  const fallbackCgpa = effectiveCgpa !== null ? effectiveCgpa : 7.5;
-  const baseScore = fallbackCgpa * 8;
-  const projectBonus = (projectsCount || 0) * 4;
-  const internshipBonus = (internshipsCount || 0) * 5;
-  const probability = Math.min(Math.round(baseScore + projectBonus + internshipBonus), 98);
-  const readinessLabel = probability >= 80 ? 'High Placement Potential' : 'Moderate Readiness';
+  /**
+   * Create a new student academic profile in student_profiles.
+   */
+  const createStudentProfile = async (req, res) => {
+    if (!req.user?.id) {
+      return res.status(401).json({
+        success: false,
+        error: 'Authentication required'
+      });
+    }
 
-  return res.json({
-    success: true,
-    student: {
-      id: req.user?.id,
-      email: req.user?.email,
-      cgpa: fallbackCgpa,
-      techSkills: techSkills || [],
-      projectsCount: projectsCount || 0,
-      internshipsCount: internshipsCount || 0
-    },
-    prediction: {
-      placementProbability: `${probability}%`,
-      readinessLevel: readinessLabel,
-      targetPackage: '8 - 14 LPA',
-      targetCompanyTiers: ['Tier-1 Product', 'Systems Consulting'],
-      estimatedConfidence: '94.2%'
-    },
-    skillGapAnalysis: {
-      isBenchmarkTemplate: true,
-      topStrengths: ['Full-Stack Web Dev', 'Problem Solving'],
-      recommendedGaps: ['System Design', 'Leadership Pitch']
-    },
-    databaseSaved: false,
-    databaseNote: databaseNote || 'Computed in-memory. Create academic profile to enable database persistence.'
-  });
+    const db = resolveDbClient(req);
+    if (!db) {
+      return res.status(503).json({
+        success: false,
+        error: 'Database service unavailable.'
+      });
+    }
+
+    const validation = validateAcademicProfileInput(req.body, false);
+    if (!validation.isValid) {
+      return res.status(400).json({
+        success: false,
+        error: validation.errors.join(' ')
+      });
+    }
+
+    try {
+      const { data: existing, error: checkErr } = await db
+        .from('student_profiles')
+        .select('id')
+        .eq('student_id', req.user.id)
+        .maybeSingle();
+
+      if (checkErr && checkErr.code !== 'PGRST116') {
+        return res.status(500).json({
+          success: false,
+          error: `Database check failure: ${checkErr.message}`
+        });
+      }
+
+      if (existing) {
+        return res.status(409).json({
+          success: false,
+          error: 'An academic profile already exists for this student. Use PUT to update your profile.',
+          profileId: existing.id
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      const { data: createdProfile, error: insertErr } = await db
+        .from('student_profiles')
+        .insert({
+          student_id: req.user.id,
+          college_name: validation.data.college_name,
+          degree: validation.data.degree,
+          branch: validation.data.branch,
+          graduation_year: validation.data.graduation_year,
+          cgpa: validation.data.cgpa,
+          cgpa_scale: validation.data.cgpa_scale,
+          created_at: nowIso,
+          updated_at: nowIso
+        })
+        .select()
+        .single();
+
+      if (insertErr) {
+        if (insertErr.code === '23505') {
+          return res.status(409).json({
+            success: false,
+            error: 'An academic profile already exists for this student account.'
+          });
+        }
+        return res.status(500).json({
+          success: false,
+          error: `Database failure creating academic profile: ${insertErr.message}`
+        });
+      }
+
+      await auditLog({
+        actorProfileId: req.user.id,
+        actionType: 'STUDENT_PROFILE_CREATED',
+        entityType: 'student_profiles',
+        entityId: createdProfile.id,
+        newValues: {
+          college_name: createdProfile.college_name,
+          degree: createdProfile.degree,
+          branch: createdProfile.branch,
+          graduation_year: createdProfile.graduation_year
+        }
+      });
+
+      return res.status(201).json({
+        success: true,
+        message: 'Academic profile created successfully.',
+        student: {
+          id: createdProfile.id,
+          studentId: createdProfile.student_id,
+          collegeName: createdProfile.college_name,
+          university: createdProfile.college_name,
+          degree: createdProfile.degree,
+          branch: createdProfile.branch,
+          graduationYear: createdProfile.graduation_year,
+          batch: createdProfile.graduation_year ? `${createdProfile.graduation_year} Batch` : null,
+          cgpa: toNumberOrNull(createdProfile.cgpa),
+          cgpaScale: toNumberOrNull(createdProfile.cgpa_scale) ?? 10.0,
+          skills: [],
+          projectsCount: 0,
+          internshipsCount: 0,
+          createdAt: createdProfile.created_at,
+          updatedAt: createdProfile.updated_at
+        }
+      });
+    } catch (err) {
+      return res.status(500).json({
+        success: false,
+        error: `Unexpected error creating profile: ${err.message}`
+      });
+    }
+  };
+
+  /**
+   * Update an existing student academic profile in student_profiles.
+   */
+  const updateStudentProfile = async (req, res) => {
+    if (!req.user?.id) {
+      return res.status(401).json({
+        success: false,
+        error: 'Authentication required'
+      });
+    }
+
+    const db = resolveDbClient(req);
+    if (!db) {
+      return res.status(503).json({
+        success: false,
+        error: 'Database service unavailable.'
+      });
+    }
+
+    const validation = validateAcademicProfileInput(req.body, true);
+    if (!validation.isValid) {
+      return res.status(400).json({
+        success: false,
+        error: validation.errors.join(' ')
+      });
+    }
+
+    try {
+      const { data: existing, error: checkErr } = await db
+        .from('student_profiles')
+        .select('id, college_name, degree, branch, graduation_year, cgpa, cgpa_scale')
+        .eq('student_id', req.user.id)
+        .maybeSingle();
+
+      if (checkErr && checkErr.code !== 'PGRST116') {
+        return res.status(500).json({
+          success: false,
+          error: `Database check failure: ${checkErr.message}`
+        });
+      }
+
+      if (!existing) {
+        return res.status(404).json({
+          success: false,
+          error: 'No academic profile found to update. Please create your profile first.'
+        });
+      }
+
+      const nextScale = validation.data.cgpa_scale !== undefined ? validation.data.cgpa_scale : (toNumberOrNull(existing.cgpa_scale) ?? 10.0);
+      const nextCgpa = validation.data.cgpa !== undefined ? validation.data.cgpa : toNumberOrNull(existing.cgpa);
+
+      if (nextCgpa !== null && nextCgpa > nextScale) {
+        return res.status(400).json({
+          success: false,
+          error: `CGPA (${nextCgpa}) cannot exceed CGPA scale (${nextScale}).`
+        });
+      }
+
+      const updatedFields = {
+        college_name: validation.data.college_name !== undefined ? validation.data.college_name : existing.college_name,
+        degree: validation.data.degree !== undefined ? validation.data.degree : existing.degree,
+        branch: validation.data.branch !== undefined ? validation.data.branch : existing.branch,
+        graduation_year: validation.data.graduation_year !== undefined ? validation.data.graduation_year : existing.graduation_year,
+        cgpa: nextCgpa,
+        cgpa_scale: nextScale,
+        updated_at: new Date().toISOString()
+      };
+
+      const { data: updatedProfile, error: updateErr } = await db
+        .from('student_profiles')
+        .update(updatedFields)
+        .eq('student_id', req.user.id)
+        .select()
+        .single();
+
+      if (updateErr) {
+        return res.status(500).json({
+          success: false,
+          error: `Database failure updating profile: ${updateErr.message}`
+        });
+      }
+
+      await auditLog({
+        actorProfileId: req.user.id,
+        actionType: 'STUDENT_PROFILE_UPDATED',
+        entityType: 'student_profiles',
+        entityId: updatedProfile.id,
+        oldValues: {
+          college_name: existing.college_name,
+          degree: existing.degree,
+          branch: existing.branch,
+          graduation_year: existing.graduation_year,
+          cgpa: toNumberOrNull(existing.cgpa),
+          cgpa_scale: toNumberOrNull(existing.cgpa_scale)
+        },
+        newValues: {
+          college_name: updatedProfile.college_name,
+          degree: updatedProfile.degree,
+          branch: updatedProfile.branch,
+          graduation_year: updatedProfile.graduation_year,
+          cgpa: toNumberOrNull(updatedProfile.cgpa),
+          cgpa_scale: toNumberOrNull(updatedProfile.cgpa_scale)
+        }
+      });
+
+      return res.json({
+        success: true,
+        message: 'Academic profile updated successfully.',
+        student: {
+          id: updatedProfile.id,
+          studentId: updatedProfile.student_id,
+          collegeName: updatedProfile.college_name,
+          university: updatedProfile.college_name,
+          degree: updatedProfile.degree,
+          branch: updatedProfile.branch,
+          graduationYear: updatedProfile.graduation_year,
+          batch: updatedProfile.graduation_year ? `${updatedProfile.graduation_year} Batch` : null,
+          cgpa: toNumberOrNull(updatedProfile.cgpa),
+          cgpaScale: toNumberOrNull(updatedProfile.cgpa_scale) ?? 10.0,
+          updatedAt: updatedProfile.updated_at
+        }
+      });
+    } catch (err) {
+      return res.status(500).json({
+        success: false,
+        error: `Unexpected error updating profile: ${err.message}`
+      });
+    }
+  };
+
+  /**
+   * Predict placement readiness and persist result into placement_predictions.
+   */
+  const predictPlacement = async (req, res) => {
+    const body = req.body || {};
+    const rawCgpa = body.cgpa;
+    const rawProjects = body.projectsCount;
+    const rawInternships = body.internshipsCount;
+    const rawTechSkills = body.techSkills;
+
+    if (rawCgpa !== undefined && rawCgpa !== null && rawCgpa !== '') {
+      const parsed = Number(rawCgpa);
+      if (Number.isNaN(parsed) || parsed < 0 || parsed > 100) {
+        return res.status(400).json({
+          success: false,
+          error: 'CGPA input must be a valid non-negative number.'
+        });
+      }
+    }
+
+    if (rawProjects !== undefined && rawProjects !== null) {
+      const parsed = Number(rawProjects);
+      if (!Number.isInteger(parsed) || parsed < 0 || parsed > 100) {
+        return res.status(400).json({
+          success: false,
+          error: 'projectsCount must be a non-negative integer.'
+        });
+      }
+    }
+
+    if (rawInternships !== undefined && rawInternships !== null) {
+      const parsed = Number(rawInternships);
+      if (!Number.isInteger(parsed) || parsed < 0 || parsed > 50) {
+        return res.status(400).json({
+          success: false,
+          error: 'internshipsCount must be a non-negative integer.'
+        });
+      }
+    }
+
+    if (rawTechSkills !== undefined && !Array.isArray(rawTechSkills)) {
+      return res.status(400).json({
+        success: false,
+        error: 'techSkills must be an array of strings.'
+      });
+    }
+
+    const sanitizedSkills = Array.isArray(rawTechSkills)
+      ? rawTechSkills.map((s) => String(s).trim()).filter(Boolean)
+      : [];
+
+    let effectiveCgpa = toNumberOrNull(rawCgpa);
+    let effectiveScale = 10.0;
+    let effectiveProjects = rawProjects !== undefined && rawProjects !== null ? Number(rawProjects) : 0;
+    let effectiveInternships = rawInternships !== undefined && rawInternships !== null ? Number(rawInternships) : 0;
+    let effectiveSkills = sanitizedSkills;
+    let databaseSaved = false;
+    let databaseNote = null;
+
+    const db = resolveDbClient(req);
+
+    if (req.user?.id && db) {
+      try {
+        const { data: studentProf, error: profErr } = await db
+          .from('student_profiles')
+          .select('id, cgpa, cgpa_scale')
+          .eq('student_id', req.user.id)
+          .maybeSingle();
+
+        if (profErr && profErr.code !== 'PGRST116') {
+          return res.status(500).json({
+            success: false,
+            error: `Failed to query student profile: ${profErr.message}`
+          });
+        }
+
+        if (studentProf?.id) {
+          const summary = await fetchStudentEcosystemSummary(db, studentProf.id);
+
+          const dbScale = toNumberOrNull(studentProf.cgpa_scale) ?? 10.0;
+          const dbCgpa = toNumberOrNull(studentProf.cgpa);
+          effectiveScale = dbScale;
+
+          if (effectiveCgpa === null) {
+            effectiveCgpa = dbCgpa !== null ? dbCgpa : 8.0;
+          }
+          if (rawProjects === undefined) {
+            effectiveProjects = summary.projectsCount;
+          }
+          if (rawInternships === undefined) {
+            effectiveInternships = summary.internshipsCount;
+          }
+          if (rawTechSkills === undefined && summary.skillNames.length > 0) {
+            effectiveSkills = summary.skillNames;
+          }
+
+          const normalizedCgpa = normalizeCgpaToTenScale(effectiveCgpa, effectiveScale) ?? 8.0;
+          const baseScore = normalizedCgpa * 8;
+          const projectBonus = effectiveProjects * 4;
+          const internshipBonus = effectiveInternships * 5;
+          const probability = Math.max(0, Math.min(Math.round(baseScore + projectBonus + internshipBonus), 98));
+          const readinessLabel = probability >= 80 ? 'High Placement Potential' : 'Moderate Readiness';
+          const nowIso = new Date().toISOString();
+
+          const { error: upsertErr } = await db.from('placement_predictions').upsert(
+            {
+              student_id: studentProf.id,
+              prediction_label: readinessLabel,
+              placement_probability: probability,
+              confidence: 94.2,
+              model_version: 'v1.0.0-statistical',
+              model_output: {
+                cgpa: effectiveCgpa,
+                cgpaScale: effectiveScale,
+                normalizedCgpa10: normalizedCgpa,
+                techSkills: effectiveSkills,
+                projectsCount: effectiveProjects,
+                internshipsCount: effectiveInternships,
+                targetPackage: '8 - 14 LPA'
+              },
+              predicted_at: nowIso,
+              updated_at: nowIso
+            },
+            { onConflict: 'student_id' }
+          );
+
+          if (upsertErr) {
+            databaseNote = `prediction upsert: ${upsertErr.message}`;
+          } else {
+            databaseSaved = true;
+            databaseNote = 'Prediction successfully persisted to database.';
+            await auditLog({
+              actorProfileId: req.user.id,
+              actionType: 'PLACEMENT_PREDICTION_RECORDED',
+              entityType: 'placement_predictions',
+              entityId: studentProf.id,
+              newValues: {
+                prediction_label: readinessLabel,
+                placement_probability: probability,
+                model_version: 'v1.0.0-statistical'
+              }
+            });
+          }
+
+          return res.json({
+            success: true,
+            student: {
+              id: req.user.id,
+              studentProfileId: studentProf.id,
+              email: req.user.email,
+              cgpa: effectiveCgpa,
+              cgpaScale: effectiveScale,
+              techSkills: effectiveSkills,
+              projectsCount: effectiveProjects,
+              internshipsCount: effectiveInternships
+            },
+            prediction: {
+              placementProbability: `${probability}%`,
+              readinessLevel: readinessLabel,
+              targetPackage: '8 - 14 LPA',
+              targetCompanyTiers: ['Tier-1 Product', 'Systems Consulting'],
+              estimatedConfidence: '94.2%'
+            },
+            skillGapAnalysis: {
+              isBenchmarkTemplate: true,
+              topStrengths: ['Full-Stack Web Dev', 'Problem Solving'],
+              recommendedGaps: ['System Design', 'Leadership Pitch']
+            },
+            databaseSaved,
+            ...(databaseNote ? { databaseNote } : {})
+          });
+        }
+
+        databaseNote = 'No student_profile record exists for this user yet. Prediction computed in-memory.';
+      } catch (dbErr) {
+        databaseNote = dbErr.message;
+      }
+    }
+
+    // Statistical calculation fallback when no student_profile exists yet
+    const fallbackCgpa = effectiveCgpa !== null ? effectiveCgpa : 7.5;
+    const normalizedFallback = normalizeCgpaToTenScale(fallbackCgpa, effectiveScale) ?? 7.5;
+    const probability = Math.max(0, Math.min(Math.round(normalizedFallback * 8 + effectiveProjects * 4 + effectiveInternships * 5), 98));
+    const readinessLabel = probability >= 80 ? 'High Placement Potential' : 'Moderate Readiness';
+
+    return res.json({
+      success: true,
+      student: {
+        id: req.user?.id,
+        email: req.user?.email,
+        cgpa: fallbackCgpa,
+        cgpaScale: effectiveScale,
+        techSkills: effectiveSkills,
+        projectsCount: effectiveProjects,
+        internshipsCount: effectiveInternships
+      },
+      prediction: {
+        placementProbability: `${probability}%`,
+        readinessLevel: readinessLabel,
+        targetPackage: '8 - 14 LPA',
+        targetCompanyTiers: ['Tier-1 Product', 'Systems Consulting'],
+        estimatedConfidence: '94.2%'
+      },
+      skillGapAnalysis: {
+        isBenchmarkTemplate: true,
+        topStrengths: ['Full-Stack Web Dev', 'Problem Solving'],
+        recommendedGaps: ['System Design', 'Leadership Pitch']
+      },
+      databaseSaved: false,
+      databaseNote: databaseNote || 'Computed in-memory. Create academic profile to enable database persistence.'
+    });
+  };
+
+  return {
+    getHealthCheck,
+    getStudentProfile,
+    createStudentProfile,
+    updateStudentProfile,
+    predictPlacement
+  };
 };
+
+const defaultController = createPlacementController();
+
+export const getHealthCheck = defaultController.getHealthCheck;
+export const getStudentProfile = defaultController.getStudentProfile;
+export const createStudentProfile = defaultController.createStudentProfile;
+export const updateStudentProfile = defaultController.updateStudentProfile;
+export const predictPlacement = defaultController.predictPlacement;
