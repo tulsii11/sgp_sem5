@@ -5,8 +5,10 @@
   "description": "Root orchestration package for CampusHire Placement Platform",
   "scripts": {
     "dev": "concurrently -n \"FRONTEND,BACKEND\" -c \"cyan.bold,yellow.bold\" \"npm run dev --prefix frontend\" \"npm run dev --prefix backend\"",
+    "dev:all": "concurrently -n \"FRONTEND,BACKEND,ML\" -c \"cyan.bold,yellow.bold,magenta.bold\" \"npm run dev --prefix frontend\" \"npm run dev --prefix backend\" \"python ml_service/main.py\"",
     "dev:frontend": "npm run dev --prefix frontend",
     "dev:backend": "npm run dev --prefix backend",
+    "dev:ml": "python ml_service/main.py",
     "build": "npm run build --prefix frontend",
     "build:frontend": "npm run build --prefix frontend",
     "lint": "npm run lint --prefix frontend",

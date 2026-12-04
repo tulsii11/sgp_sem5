@@ -4,7 +4,9 @@ import {
   getStudentProfile,
   createStudentProfile,
   updateStudentProfile,
-  predictPlacement
+  predictPlacement,
+  analyzeCareerManual,
+  analyzeResume
 } from '../controllers/placementController.js';
 import { requireAuth, requireRole } from '../middleware/authMiddleware.js';
 
@@ -20,5 +22,11 @@ router.put('/student/profile', requireAuth, requireRole(['student']), updateStud
 
 // Protected Placement Prediction Endpoint
 router.post('/predict-placement', requireAuth, requireRole(['student']), predictPlacement);
+
+// POST /api/career/manual
+router.post('/career/manual', analyzeCareerManual);
+
+// POST /api/career/resume
+router.post('/career/resume', analyzeResume);
 
 export default router;

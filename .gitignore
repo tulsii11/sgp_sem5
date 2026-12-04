@@ -27,6 +27,7 @@ venv/
 ENV/
 *.pkl
 *.joblib
+!ml_service/ml/models/placement_model.joblib
 ml_service/.env
 
 # Supabase
