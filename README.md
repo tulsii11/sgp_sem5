@@ -1,16 +1,48 @@
-# React + Vite
+# CampusHire — Placement Platform & AI Career Engine
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+CampusHire is a full-stack campus placement management and AI career readiness platform with:
+- **Frontend (`src/frontend/`)**: React 19, Vite, Tailwind CSS v4, Framer Motion, Recharts
+- **Backend API (`src/backend/`)**: Node.js + Express server
+- **Career & ML Engine (`src/backend/career_engine/`)**: Python FastAPI service with resume parsing (PDF/DOCX), ATS scoring, skill-gap analysis, roadmaps, and scikit-learn placement prediction
 
-Currently, two official plugins are available:
+---
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Project Structure
 
-## React Compiler
+```text
+placement-platform/
+├── package.json                  # Workspace scripts (dev, build, lint)
+├── src/
+│   ├── frontend/                 # React + Vite frontend
+│   └── backend/
+│       ├── server.js             # Express API server (port 5000)
+│       └── career_engine/        # Python FastAPI & ML engine (port 8000)
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+---
 
-## Expanding the ESLint configuration
+## Setup & Running Locally
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+### 1. Install JavaScript dependencies
+```bash
+npm install
+npm install --prefix src/frontend
+npm install --prefix src/backend
+```
+
+### 2. Install Python dependencies
+```bash
+pip install -r src/backend/career_engine/requirements.txt
+```
+
+### 3. Configure environment variables
+Copy `.env.example` to `src/backend/.env` and fill in your values.
+
+### 4. Start all services
+```bash
+npm run dev
+```
+This launches:
+- **Frontend**: `http://localhost:5173`
+- **Express Backend**: `http://localhost:5000`
+- **Career Engine (FastAPI)**: `http://127.0.0.1:8000` (Swagger docs at `/docs`)

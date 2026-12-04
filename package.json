@@ -4,12 +4,13 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "concurrently -n \"FRONTEND,BACKEND\" -c \"cyan.bold,yellow.bold\" \"npm run dev --prefix src/frontend\" \"npm run dev --prefix src/backend\"",
+    "dev": "concurrently -n \"FRONTEND,BACKEND,ENGINE\" -c \"cyan.bold,yellow.bold,magenta.bold\" \"npm run dev --prefix src/frontend\" \"npm run dev --prefix src/backend\" \"npm run dev:engine\"",
     "dev:frontend": "npm run dev --prefix src/frontend",
     "dev:backend": "npm run dev --prefix src/backend",
+    "dev:engine": "python -m uvicorn career_engine.api:app --app-dir src/backend --host 127.0.0.1 --port 8000 --reload",
     "build": "npm run build --prefix src/frontend",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "npm run preview --prefix src/frontend"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
