@@ -135,6 +135,39 @@ export async function notifyBackendLogout(accessToken = null) {
 }
 
 /**
+ * Non-enumerating forgot-password dispatch (POST /api/auth/forgot-password).
+ */
+export async function requestPasswordReset(email) {
+  return apiFetch('/api/auth/forgot-password', {
+    method: 'POST',
+    skipAuthHeader: true,
+    body: JSON.stringify({ email })
+  });
+}
+
+/**
+ * Completes password recovery using active Supabase recovery JWT (POST /api/auth/reset-password).
+ */
+export async function completePasswordReset(newPassword, accessToken = null) {
+  return apiFetch('/api/auth/reset-password', {
+    method: 'POST',
+    ...(accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : {}),
+    body: JSON.stringify({ newPassword })
+  });
+}
+
+/**
+ * Authenticated password change (POST /api/auth/change-password).
+ */
+export async function changeAccountPassword({ currentPassword, newPassword }, accessToken = null) {
+  return apiFetch('/api/auth/change-password', {
+    method: 'POST',
+    ...(accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : {}),
+    body: JSON.stringify({ currentPassword, newPassword })
+  });
+}
+
+/**
  * Fetch authenticated student profile from backend.
  * Returns { hasAcademicProfile: false, student: null } if 404 (not yet created).
  */
@@ -179,6 +212,237 @@ export async function getHealthCheck() {
   return apiFetch('/api/health', { method: 'GET' });
 }
 
+export async function addStudentSkill(payload) {
+  return apiFetch('/api/student/skills', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function removeStudentSkill(skillId) {
+  return apiFetch(`/api/student/skills/${encodeURIComponent(skillId)}`, { method: 'DELETE' });
+}
+
+export async function addStudentExperience(payload) {
+  return apiFetch('/api/student/experiences', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function removeStudentExperience(id) {
+  return apiFetch(`/api/student/experiences/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function addStudentBacklog(payload) {
+  return apiFetch('/api/student/backlogs', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function updateStudentBacklog(id, status) {
+  return apiFetch(`/api/student/backlogs/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ status }) });
+}
+
+export async function removeStudentBacklog(id) {
+  return apiFetch(`/api/student/backlogs/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function addStudentPreference(payload) {
+  return apiFetch('/api/student/preferences', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function removeStudentPreference(id) {
+  return apiFetch(`/api/student/preferences/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function getStudentResumes() {
+  return apiFetch('/api/student/resumes', { method: 'GET' });
+}
+
+export async function uploadStudentResume(payload) {
+  return apiFetch('/api/student/resumes', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function getResumeDownloadUrl(id) {
+  return apiFetch(`/api/student/resumes/${encodeURIComponent(id)}/download`, { method: 'GET' });
+}
+
+export async function deleteStudentResume(id) {
+  return apiFetch(`/api/student/resumes/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function fetchStudentJobs() {
+  return apiFetch('/api/student/jobs', { method: 'GET' });
+}
+
+export async function fetchStudentApplications() {
+  return apiFetch('/api/student/applications', { method: 'GET' });
+}
+
+export async function submitJobApplication(payload) {
+  return apiFetch('/api/student/applications', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+// ============================================================================
+// Company Portal APIs
+// ============================================================================
+export async function getCompanyProfile() {
+  return apiFetch('/api/company/profile', { method: 'GET' });
+}
+
+export async function updateCompanyProfile(payload) {
+  return apiFetch('/api/company/profile', { method: 'PUT', body: JSON.stringify(payload) });
+}
+
+export async function getCompanySkills() {
+  return apiFetch('/api/company/skills', { method: 'GET' });
+}
+
+export async function createCompanySkill(payload) {
+  return apiFetch('/api/company/skills', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function getCompanyJobsApi() {
+  return apiFetch('/api/company/jobs', { method: 'GET' });
+}
+
+export async function createCompanyJobApi(payload) {
+  return apiFetch('/api/company/jobs', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function updateCompanyJobApi(jobId, payload) {
+  return apiFetch(`/api/company/jobs/${encodeURIComponent(jobId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function deleteCompanyJobApi(jobId) {
+  return apiFetch(`/api/company/jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' });
+}
+
+export async function getCompanyApplicantsApi({ jobId = 'all', status = 'all' } = {}) {
+  const params = new URLSearchParams();
+  if (jobId && jobId !== 'all') params.set('jobId', jobId);
+  if (status && status !== 'all') params.set('status', status);
+  const qs = params.toString();
+  return apiFetch(`/api/company/applicants${qs ? `?${qs}` : ''}`, { method: 'GET' });
+}
+
+export async function updateApplicationStatusApi(applicationId, payload) {
+  return apiFetch(`/api/company/applications/${encodeURIComponent(applicationId)}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function scheduleApplicationInterviewApi(applicationId, payload) {
+  return apiFetch(`/api/company/applications/${encodeURIComponent(applicationId)}/interviews`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function updateInterviewStatusApi(interviewId, status) {
+  return apiFetch(`/api/company/interviews/${encodeURIComponent(interviewId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status })
+  });
+}
+
+export async function getApplicantResumeDownloadUrlApi(resumeId) {
+  return apiFetch(`/api/company/resumes/${encodeURIComponent(resumeId)}/download`, { method: 'GET' });
+}
+
+// ============================================================================
+// TPO / Admin Portal APIs
+// ============================================================================
+export async function getAdminOverview() {
+  return apiFetch('/api/admin/overview', { method: 'GET' });
+}
+
+export async function getAdminCompanies(status = 'all') {
+  const qs = status && status !== 'all' ? `?status=${encodeURIComponent(status)}` : '';
+  return apiFetch(`/api/admin/companies${qs}`, { method: 'GET' });
+}
+
+export async function updateCompanyApproval(companyId, payload) {
+  return apiFetch(`/api/admin/companies/${encodeURIComponent(companyId)}/approval`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function getAdminStudents() {
+  return apiFetch('/api/admin/students', { method: 'GET' });
+}
+
+export async function updateStudentAccountStatus(profileId, accountStatus) {
+  return apiFetch(`/api/admin/students/${encodeURIComponent(profileId)}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ accountStatus })
+  });
+}
+
+export async function getAdminDrives() {
+  return apiFetch('/api/admin/drives', { method: 'GET' });
+}
+
+export async function createAdminDrive(payload) {
+  return apiFetch('/api/admin/drives', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function updateAdminDriveStatus(driveId, status) {
+  return apiFetch(`/api/admin/drives/${encodeURIComponent(driveId)}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status })
+  });
+}
+
+export async function getPlacementReports() {
+  return apiFetch('/api/admin/placement-reports', { method: 'GET' });
+}
+
+export async function createPlacementReport(payload) {
+  return apiFetch('/api/admin/placement-reports', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function reviewPlacementReport(reportId, payload) {
+  return apiFetch(`/api/admin/placement-reports/${encodeURIComponent(reportId)}/review`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function getAdminNotices() {
+  return apiFetch('/api/admin/notices', { method: 'GET' });
+}
+
+export async function createAdminNotice(payload) {
+  return apiFetch('/api/admin/notices', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function deleteAdminNotice(noticeId) {
+  return apiFetch(`/api/admin/notices/${encodeURIComponent(noticeId)}`, { method: 'DELETE' });
+}
+
+export async function getAdminSettings() {
+  return apiFetch('/api/admin/settings', { method: 'GET' });
+}
+
+export async function updateAdminSettings(payload) {
+  return apiFetch('/api/admin/settings', { method: 'PUT', body: JSON.stringify(payload) });
+}
+
+export async function getMyNotifications() {
+  return apiFetch('/api/notifications', { method: 'GET' });
+}
+
+export async function markAllNotificationsRead() {
+  return apiFetch('/api/notifications/read-all', { method: 'PATCH' });
+}
+
+export async function markNotificationRead(id) {
+  return apiFetch(`/api/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' });
+}
+
+export async function deleteMyNotification(id) {
+  return apiFetch(`/api/notifications/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
 export default {
   apiFetch,
   registerAccount,
@@ -186,9 +450,61 @@ export default {
   fetchCurrentAuthProfile,
   resendVerificationEmail,
   notifyBackendLogout,
+  requestPasswordReset,
+  completePasswordReset,
+  changeAccountPassword,
   getStudentProfile,
   createStudentProfile,
   updateStudentProfile,
+  addStudentSkill,
+  removeStudentSkill,
+  addStudentExperience,
+  removeStudentExperience,
+  addStudentBacklog,
+  updateStudentBacklog,
+  removeStudentBacklog,
+  addStudentPreference,
+  removeStudentPreference,
+  getStudentResumes,
+  uploadStudentResume,
+  getResumeDownloadUrl,
+  deleteStudentResume,
+  fetchStudentJobs,
+  fetchStudentApplications,
+  submitJobApplication,
+  getCompanyProfile,
+  updateCompanyProfile,
+  getCompanySkills,
+  createCompanySkill,
+  getCompanyJobsApi,
+  createCompanyJobApi,
+  updateCompanyJobApi,
+  deleteCompanyJobApi,
+  getCompanyApplicantsApi,
+  updateApplicationStatusApi,
+  scheduleApplicationInterviewApi,
+  updateInterviewStatusApi,
+  getApplicantResumeDownloadUrlApi,
+  getAdminOverview,
+  getAdminCompanies,
+  updateCompanyApproval,
+  getAdminStudents,
+  updateStudentAccountStatus,
+  getAdminDrives,
+  createAdminDrive,
+  updateAdminDriveStatus,
+  getPlacementReports,
+  createPlacementReport,
+  reviewPlacementReport,
+  getAdminNotices,
+  createAdminNotice,
+  deleteAdminNotice,
+  getAdminSettings,
+  updateAdminSettings,
+  getMyNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+  deleteMyNotification,
   predictPlacement,
   getHealthCheck
 };

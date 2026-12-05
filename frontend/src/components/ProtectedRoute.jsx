@@ -12,8 +12,8 @@ import Logo from './Logo';
  *
  * @param {{ allowedRoles?: string[], children: React.ReactNode }} props
  */
-const ProtectedRoute = ({ allowedRoles = [], children }) => {
-  const { user, session, profile, profileError, loading } = useAuth();
+const ProtectedRoute = ({ allowedRoles = [], allowPasswordChangePending = false, children }) => {
+  const { user, session, profile, profileError, mustChangePassword, loading } = useAuth();
   const location = useLocation();
 
   // 1. Session & DB Profile Verification Loading Screen
@@ -57,7 +57,19 @@ const ProtectedRoute = ({ allowedRoles = [], children }) => {
     }
   }
 
-  // 4. Role-Based Access Guard
+  // 4. Enforce forced password update when must_change_password is set
+  const requiresPasswordUpdate = Boolean(mustChangePassword || profile.must_change_password);
+  if (requiresPasswordUpdate && !allowPasswordChangePending) {
+    return (
+      <Navigate
+        to="/change-password"
+        state={{ from: location, mustChangePassword: true }}
+        replace
+      />
+    );
+  }
+
+  // 5. Role-Based Access Guard
   if (allowedRoles.length > 0 && !allowedRoles.includes(verifiedRole)) {
     if (verifiedRole === 'student') {
       return <Navigate to="/dashboard" replace />;

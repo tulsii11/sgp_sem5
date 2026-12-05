@@ -247,4 +247,54 @@ describe('Frontend Company Auth Service', () => {
     assert.equal(signedOut, 1);
     assert.equal(storage.getItem('user'), null);
   });
+
+  it('dispatches forgot-password requests and handles password reset/change flows via Express APIs', async () => {
+    let forgotCalledWith = null;
+    let resetCalledWith = null;
+    let changeCalledWith = null;
+    let signedOut = 0;
+
+    const service = createAuthService({
+      getSupabase: () => createFakeSupabase({
+        session: { access_token: 'jwt-active-1' },
+        signOutSpy: () => { signedOut += 1; }
+      }),
+      isConfigured: () => true,
+      forgotPasswordApi: async (email) => {
+        forgotCalledWith = email;
+        return { success: true, message: 'If an account with that email exists, a password reset link has been sent to your inbox.' };
+      },
+      resetPasswordApi: async (newPassword, token) => {
+        resetCalledWith = { newPassword, token };
+        return { success: true, message: 'Your password has been reset successfully.' };
+      },
+      changePasswordApi: async (payload, token) => {
+        changeCalledWith = { payload, token };
+        return { success: true, mustChangePassword: false, message: 'Password updated successfully.' };
+      }
+    });
+
+    const forgotRes = await service.requestPasswordResetEmail('user@college.edu');
+    assert.equal(forgotRes.success, true);
+    assert.equal(forgotCalledWith, 'user@college.edu');
+
+    const badForgot = await service.requestPasswordResetEmail('bad-email');
+    assert.equal(badForgot.success, false);
+
+    const resetRes = await service.completePasswordResetWithSession('NewStrongPass1!', 'jwt-recovery-1');
+    assert.equal(resetRes.success, true);
+    assert.deepEqual(resetCalledWith, { newPassword: 'NewStrongPass1!', token: 'jwt-recovery-1' });
+    assert.equal(signedOut, 1);
+
+    const changeRes = await service.changeUserPassword({
+      currentPassword: 'OldPassword1!',
+      newPassword: 'NewStrongPass1!'
+    });
+    assert.equal(changeRes.success, true);
+    assert.equal(changeRes.mustChangePassword, false);
+    assert.deepEqual(changeCalledWith, {
+      payload: { currentPassword: 'OldPassword1!', newPassword: 'NewStrongPass1!' },
+      token: 'jwt-active-1'
+    });
+  });
 });

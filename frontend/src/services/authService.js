@@ -4,7 +4,10 @@ import {
   verifyLoginSession,
   fetchCurrentAuthProfile,
   resendVerificationEmail,
-  notifyBackendLogout
+  notifyBackendLogout,
+  requestPasswordReset,
+  completePasswordReset,
+  changeAccountPassword
 } from '../lib/api.js';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -59,6 +62,9 @@ const defaultAuthDeps = () => ({
   getMeApi: fetchCurrentAuthProfile,
   resendApi: resendVerificationEmail,
   logoutApi: notifyBackendLogout,
+  forgotPasswordApi: requestPasswordReset,
+  resetPasswordApi: completePasswordReset,
+  changePasswordApi: changeAccountPassword,
   getStorage: () => (typeof window !== 'undefined' ? window.localStorage : null)
 });
 
@@ -76,6 +82,9 @@ export const createAuthService = (deps = {}) => {
     getMeApi,
     resendApi,
     logoutApi,
+    forgotPasswordApi,
+    resetPasswordApi,
+    changePasswordApi,
     getStorage
   } = { ...defaultAuthDeps(), ...deps };
 
@@ -341,10 +350,125 @@ export const createAuthService = (deps = {}) => {
     }
   };
 
+  const requestPasswordResetEmail = async (email) => {
+    const emailVal = validateEmail(email);
+    if (!emailVal.isValid) {
+      return { success: false, error: emailVal.message };
+    }
+    try {
+      const res = await forgotPasswordApi(email.trim());
+      return {
+        success: true,
+        message: res.message || 'If an account with that email exists, a password reset link has been sent to your inbox.'
+      };
+    } catch (err) {
+      return {
+        success: false,
+        code: err?.code || err?.data?.code,
+        error: err?.message || 'Unable to process password reset request right now.'
+      };
+    }
+  };
+
+  const completePasswordResetWithSession = async (newPassword, explicitAccessToken = null) => {
+    const passVal = validatePassword(newPassword);
+    if (!passVal.isValid) {
+      return { success: false, error: passVal.message };
+    }
+
+    const client = getSupabase();
+    if (!isConfigured() || !client) {
+      return {
+        success: false,
+        error: 'Database authentication service is not configured.'
+      };
+    }
+
+    try {
+      let token = explicitAccessToken;
+      if (!token) {
+        const { data: { session } = {} } = await client.auth.getSession();
+        token = session?.access_token || null;
+      }
+      if (!token) {
+        return {
+          success: false,
+          code: 'RECOVERY_SESSION_MISSING',
+          error: 'Your password recovery session has expired. Please request a new reset link.'
+        };
+      }
+
+      const res = await resetPasswordApi(newPassword, token);
+      try {
+        await client.auth.signOut();
+      } catch {
+        // ignore signOut failure after successful password reset
+      }
+      return {
+        success: true,
+        message: res.message || 'Your password has been reset successfully. Please sign in with your new password.'
+      };
+    } catch (err) {
+      return {
+        success: false,
+        code: err?.code || err?.data?.code,
+        error: err?.message || 'Unable to reset password right now.'
+      };
+    }
+  };
+
+  const changeUserPassword = async ({ currentPassword, newPassword }) => {
+    if (!currentPassword) {
+      return { success: false, error: 'Please enter your current password.' };
+    }
+    const passVal = validatePassword(newPassword);
+    if (!passVal.isValid) {
+      return { success: false, error: passVal.message };
+    }
+    if (currentPassword === newPassword) {
+      return { success: false, error: 'New password must be different from your current password.' };
+    }
+
+    const client = getSupabase();
+    if (!isConfigured() || !client) {
+      return {
+        success: false,
+        error: 'Database authentication service is not configured.'
+      };
+    }
+
+    try {
+      const { data: { session } = {} } = await client.auth.getSession();
+      if (!session?.access_token) {
+        return {
+          success: false,
+          code: 'AUTHENTICATION_REQUIRED',
+          error: 'Your session has expired. Please sign in again.'
+        };
+      }
+
+      const res = await changePasswordApi({ currentPassword, newPassword }, session.access_token);
+      return {
+        success: true,
+        mustChangePassword: Boolean(res.mustChangePassword),
+        message: res.message || 'Password updated successfully.'
+      };
+    } catch (err) {
+      return {
+        success: false,
+        code: err?.code || err?.data?.code,
+        error: err?.message || 'Unable to change password right now.'
+      };
+    }
+  };
+
   return {
     registerWithCredentials,
     loginWithCredentials,
     resendVerification,
+    requestPasswordResetEmail,
+    completePasswordResetWithSession,
+    changeUserPassword,
     logoutUser,
     getCurrentSessionAndProfile
   };
@@ -355,5 +479,8 @@ const defaultService = createAuthService();
 export const registerWithCredentials = defaultService.registerWithCredentials;
 export const loginWithCredentials = defaultService.loginWithCredentials;
 export const resendVerification = defaultService.resendVerification;
+export const requestPasswordResetEmail = defaultService.requestPasswordResetEmail;
+export const completePasswordResetWithSession = defaultService.completePasswordResetWithSession;
+export const changeUserPassword = defaultService.changeUserPassword;
 export const logoutUser = defaultService.logoutUser;
 export const getCurrentSessionAndProfile = defaultService.getCurrentSessionAndProfile;

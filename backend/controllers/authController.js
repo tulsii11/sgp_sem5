@@ -44,14 +44,16 @@ const createAnonAuthClient = () => {
 };
 
 /**
- * Resolves a safe frontend redirect base URL for email verification links.
+ * Resolves a safe frontend redirect URL for email verification and password recovery links.
  */
-const resolveEmailRedirectUrl = (req) => {
+const resolveFrontendRedirectUrl = (req, pathSuffix = '/verify-email') => {
   const configured = process.env.FRONTEND_URL;
   const origin = req?.headers?.origin;
   const baseUrl = configured || (origin && /^https?:\/\/localhost:\d+$/.test(origin) ? origin : 'http://localhost:5173');
-  return `${baseUrl.replace(/\/+$/, '')}/verify-email`;
+  return `${baseUrl.replace(/\/+$/, '')}${pathSuffix}`;
 };
+
+const resolveEmailRedirectUrl = (req) => resolveFrontendRedirectUrl(req, '/verify-email');
 
 /**
  * Creates centralized authentication handlers backed by supabaseAdmin and live schema:
@@ -965,6 +967,311 @@ export const createAuthController = ({
   };
 
   /**
+   * POST /api/auth/forgot-password
+   * Sends a password recovery link without enumerating whether the email exists.
+   */
+  const forgotPassword = async (req, res) => {
+    if (!isConfigured()) {
+      return res.status(503).json({
+        success: false,
+        code: 'AUTH_SERVICE_UNCONFIGURED',
+        error: 'Database authentication service is currently not configured.'
+      });
+    }
+
+    const emailCheck = validateEmailFormat(req.body?.email);
+    if (!emailCheck.isValid) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_EMAIL',
+        error: emailCheck.message
+      });
+    }
+
+    try {
+      const anonClient = createAnonClient();
+      const redirectTo = resolveFrontendRedirectUrl(req, '/reset-password');
+      const { error } = await anonClient.auth.resetPasswordForEmail(emailCheck.email, {
+        redirectTo
+      });
+
+      if (error) {
+        const msg = (error.message || '').toLowerCase();
+        if (error.status === 429 || error.code === 'over_email_send_rate_limit' || msg.includes('rate limit')) {
+          return res.status(429).json({
+            success: false,
+            code: 'EMAIL_RATE_LIMIT',
+            error: 'Password reset email rate limit exceeded. Please wait a few minutes before trying again.'
+          });
+        }
+        // Preserve non-enumeration for unknown emails or non-rate-limit upstream errors
+        console.warn('Password reset dispatch warning:', error.message);
+      }
+
+      return res.json({
+        success: true,
+        message: 'If an account with that email exists, a password reset link has been sent to your inbox.'
+      });
+    } catch (err) {
+      return res.status(500).json({
+        success: false,
+        code: 'FORGOT_PASSWORD_ERROR',
+        error: err?.message || 'Unable to process password reset request right now.'
+      });
+    }
+  };
+
+  /**
+   * POST /api/auth/reset-password
+   * Completes a password recovery flow for a user holding a verified recovery JWT (`req.authUser`).
+   */
+  const resetPassword = async (req, res) => {
+    if (!isConfigured()) {
+      return res.status(503).json({
+        success: false,
+        code: 'AUTH_SERVICE_UNCONFIGURED',
+        error: 'Database authentication service is currently not configured.'
+      });
+    }
+
+    if (!req.authUser?.id) {
+      return res.status(401).json({
+        success: false,
+        code: 'AUTHENTICATION_REQUIRED',
+        error: 'Valid password recovery session is required.'
+      });
+    }
+
+    const { newPassword } = req.body || {};
+    const passCheck = validatePasswordStrength(newPassword);
+    if (!passCheck.isValid) {
+      return res.status(400).json({
+        success: false,
+        code: 'WEAK_PASSWORD',
+        error: passCheck.message
+      });
+    }
+
+    const admin = getAdmin();
+
+    try {
+      const { data: profile, error: profErr } = await admin
+        .from('profiles')
+        .select('id, role, account_status')
+        .eq('id', req.authUser.id)
+        .maybeSingle();
+
+      if (profErr) {
+        return res.status(500).json({
+          success: false,
+          code: 'PROFILE_LOOKUP_FAILED',
+          error: `Failed to verify user profile: ${profErr.message}`
+        });
+      }
+
+      if (!profile || !profile.role) {
+        return res.status(403).json({
+          success: false,
+          code: 'PROFILE_MISSING',
+          error: 'No user profile found for this account.'
+        });
+      }
+
+      if (profile.account_status !== 'active') {
+        return res.status(403).json({
+          success: false,
+          code: 'ACCOUNT_INACTIVE',
+          error: `Account is currently ${profile.account_status || 'inactive'}. Password reset restricted.`
+        });
+      }
+
+      const { error: updateAuthErr } = await admin.auth.admin.updateUserById(req.authUser.id, {
+        password: newPassword
+      });
+
+      if (updateAuthErr) {
+        return res.status(400).json({
+          success: false,
+          code: 'PASSWORD_RESET_FAILED',
+          error: updateAuthErr.message || 'Failed to update password.'
+        });
+      }
+
+      const { error: clearFlagErr } = await admin
+        .from('profiles')
+        .update({
+          must_change_password: false,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', profile.id);
+
+      if (clearFlagErr) {
+        return res.status(500).json({
+          success: false,
+          code: 'PROFILE_UPDATE_FAILED',
+          error: 'Password updated, but failed to clear password-change requirement flag.'
+        });
+      }
+
+      await auditLog({
+        actorProfileId: profile.id,
+        actionType: 'AUTH_PASSWORD_RESET_COMPLETED',
+        entityType: 'profiles',
+        entityId: profile.id
+      });
+
+      return res.json({
+        success: true,
+        message: 'Your password has been reset successfully. Please sign in with your new password.'
+      });
+    } catch (err) {
+      return res.status(500).json({
+        success: false,
+        code: 'RESET_PASSWORD_ERROR',
+        error: err?.message || 'Unable to reset password right now.'
+      });
+    }
+  };
+
+  /**
+   * POST /api/auth/change-password
+   * Verifies current password using non-persistent Supabase client, confirms matching user ID,
+   * updates password via Admin Auth API, and clears must_change_password. Never logs passwords.
+   */
+  const changePassword = async (req, res) => {
+    if (!isConfigured()) {
+      return res.status(503).json({
+        success: false,
+        code: 'AUTH_SERVICE_UNCONFIGURED',
+        error: 'Database authentication service is currently not configured.'
+      });
+    }
+
+    const userId = req.user?.id || req.authUser?.id;
+    const userEmail = req.user?.email || req.authUser?.email;
+    if (!userId || !userEmail) {
+      return res.status(401).json({
+        success: false,
+        code: 'AUTHENTICATION_REQUIRED',
+        error: 'Valid authenticated session is required.'
+      });
+    }
+
+    const { currentPassword, newPassword } = req.body || {};
+    if (!currentPassword || typeof currentPassword !== 'string') {
+      return res.status(400).json({
+        success: false,
+        code: 'CURRENT_PASSWORD_REQUIRED',
+        error: 'Please enter your current password.'
+      });
+    }
+
+    const passCheck = validatePasswordStrength(newPassword);
+    if (!passCheck.isValid) {
+      return res.status(400).json({
+        success: false,
+        code: 'WEAK_PASSWORD',
+        error: passCheck.message
+      });
+    }
+
+    if (currentPassword === newPassword) {
+      return res.status(400).json({
+        success: false,
+        code: 'PASSWORD_UNCHANGED',
+        error: 'New password must be different from your current password.'
+      });
+    }
+
+    try {
+      const anonClient = createAnonClient();
+      const { data: verifyData, error: verifyErr } = await anonClient.auth.signInWithPassword({
+        email: userEmail,
+        password: currentPassword
+      });
+
+      if (verifyErr || !verifyData?.user?.id) {
+        await auditLog({
+          actorProfileId: userId,
+          actionType: 'AUTH_PASSWORD_CHANGE_DENIED',
+          entityType: 'profiles',
+          entityId: userId,
+          metadata: { reason: 'INVALID_CURRENT_PASSWORD' }
+        });
+        return res.status(401).json({
+          success: false,
+          code: 'INVALID_CURRENT_PASSWORD',
+          error: 'Current password is incorrect.'
+        });
+      }
+
+      if (verifyData.user.id !== userId) {
+        await auditLog({
+          actorProfileId: userId,
+          actionType: 'AUTH_PASSWORD_CHANGE_DENIED',
+          entityType: 'profiles',
+          entityId: userId,
+          metadata: { reason: 'IDENTITY_MISMATCH' }
+        });
+        return res.status(403).json({
+          success: false,
+          code: 'IDENTITY_MISMATCH',
+          error: 'Session identity verification failed.'
+        });
+      }
+
+      const admin = getAdmin();
+      const { error: updateAuthErr } = await admin.auth.admin.updateUserById(userId, {
+        password: newPassword
+      });
+
+      if (updateAuthErr) {
+        return res.status(400).json({
+          success: false,
+          code: 'PASSWORD_UPDATE_FAILED',
+          error: updateAuthErr.message || 'Unable to update password.'
+        });
+      }
+
+      const { error: clearFlagErr } = await admin
+        .from('profiles')
+        .update({
+          must_change_password: false,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', userId);
+
+      if (clearFlagErr) {
+        return res.status(500).json({
+          success: false,
+          code: 'PROFILE_UPDATE_FAILED',
+          error: 'Password updated, but failed to update account security status.'
+        });
+      }
+
+      await auditLog({
+        actorProfileId: userId,
+        actionType: 'AUTH_PASSWORD_CHANGED',
+        entityType: 'profiles',
+        entityId: userId,
+        metadata: { hadPendingMustChange: Boolean(req.user?.mustChangePassword) }
+      });
+
+      return res.json({
+        success: true,
+        mustChangePassword: false,
+        message: 'Password updated successfully.'
+      });
+    } catch (err) {
+      return res.status(500).json({
+        success: false,
+        code: 'CHANGE_PASSWORD_ERROR',
+        error: err?.message || 'Unable to change password right now.'
+      });
+    }
+  };
+
+  /**
    * POST /api/auth/logout
    * Best-effort audit logging behind `optionalJwt`. Never blocks client sign-out.
    */
@@ -1004,6 +1311,9 @@ export const createAuthController = ({
     verifyLogin,
     getMe,
     resendVerification,
+    forgotPassword,
+    resetPassword,
+    changePassword,
     logout
   };
 };
@@ -1014,4 +1324,7 @@ export const register = defaultAuthController.register;
 export const verifyLogin = defaultAuthController.verifyLogin;
 export const getMe = defaultAuthController.getMe;
 export const resendVerification = defaultAuthController.resendVerification;
+export const forgotPassword = defaultAuthController.forgotPassword;
+export const resetPassword = defaultAuthController.resetPassword;
+export const changePassword = defaultAuthController.changePassword;
 export const logout = defaultAuthController.logout;

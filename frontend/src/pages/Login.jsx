@@ -138,9 +138,10 @@ const Login = () => {
         setStep('all_set');
       }, 1400);
 
-      // Step 3 -> Auto Navigate to role-verified Dashboard
-      const destination =
-        verifiedProfile.role === 'company'
+      // Step 3 -> Auto Navigate to role-verified Dashboard (or forced password change screen)
+      const destination = result.mustChangePassword
+        ? '/change-password'
+        : verifiedProfile.role === 'company'
           ? '/company'
           : (verifiedProfile.role === 'admin' || verifiedProfile.role === 'tpo')
             ? '/admin'
@@ -512,9 +513,19 @@ const Login = () => {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-[#0B2A52] mb-1.5 ml-0.5">
-                        Password
-                      </label>
+                      <div className="flex items-center justify-between mb-1.5 ml-0.5">
+                        <label className="block text-xs font-bold text-[#0B2A52]">
+                          Password
+                        </label>
+                        <button
+                          type="button"
+                          disabled={loading || isFlipping}
+                          onClick={() => navigate('/forgot-password', { state: { email } })}
+                          className="text-[11px] font-bold text-[#18B7C9] hover:underline cursor-pointer"
+                        >
+                          Forgot password?
+                        </button>
+                      </div>
                       <div className="relative">
                         <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                         <input

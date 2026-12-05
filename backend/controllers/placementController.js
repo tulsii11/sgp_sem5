@@ -151,7 +151,7 @@ export const createPlacementController = ({
         .select('proficiency_level, skills(id, skill_name, normalized_name, category)')
         .eq('student_id', studentProfileId),
       db.from('student_experiences')
-        .select('id, experience_type, title, organization_name, is_current, start_date, end_date')
+        .select('id, experience_type, title, organization_name, description, technologies, is_current, start_date, end_date')
         .eq('student_id', studentProfileId),
       db.from('student_backlogs')
         .select('id, subject_name, semester, status')
@@ -160,7 +160,7 @@ export const createPlacementController = ({
         .select('id, preference_type, preference_value')
         .eq('student_id', studentProfileId),
       db.from('resumes')
-        .select('id, file_name, file_type, file_size_bytes, is_active, ats_score, uploaded_at')
+        .select('id, file_name, file_type, file_size_bytes, is_active, extracted_skills, ats_score, uploaded_at')
         .eq('student_id', studentProfileId)
         .eq('is_active', true)
         .order('uploaded_at', { ascending: false })
@@ -196,6 +196,7 @@ export const createPlacementController = ({
       experiences: expRows,
       projectsCount,
       internshipsCount,
+      backlogs: backlogRows,
       backlogsCount: backlogRows.length,
       activeBacklogsCount,
       preferences: prefRows,
@@ -266,6 +267,8 @@ export const createPlacementController = ({
         student: {
           id: dbProfile.id,
           studentId: dbProfile.student_id,
+          hasAcademicProfile: true,
+          fromDatabase: true,
           name: req.user.fullName || 'Student',
           email: req.user.email,
           collegeName: dbProfile.college_name,
@@ -278,8 +281,10 @@ export const createPlacementController = ({
           cgpaScale: scaleVal,
           skills: summary.skillNames,
           skillDetails: summary.skillDetails,
+          experiences: summary.experiences,
           projectsCount: summary.projectsCount,
           internshipsCount: summary.internshipsCount,
+          backlogs: summary.backlogs || [],
           activeBacklogsCount: summary.activeBacklogsCount,
           backlogsCount: summary.backlogsCount,
           preferences: summary.preferences,

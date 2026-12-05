@@ -1,12 +1,12 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { 
-  Building2, 
-  Briefcase, 
-  Users, 
-  TrendingUp, 
-  Plus, 
-  ArrowRight, 
+import {
+  Building2,
+  Briefcase,
+  Users,
+  TrendingUp,
+  Plus,
+  ArrowRight,
   RefreshCw,
   Sparkles
 } from 'lucide-react';
@@ -20,11 +20,10 @@ export const CompanyOverviewTab = ({ company, onNavigateTab, onSelectJobForAppli
   const companyId = company?.companyId || company?.companyProfile?.id;
 
   const loadData = async () => {
-    if (!companyId) return;
     setLoading(true);
     try {
       const [fetchedJobs, fetchedApps] = await Promise.all([
-        companyService.getCompanyJobs(companyId),
+        companyService.getCompanyJobs(),
         companyService.getCompanyApplicants(companyId, 'all')
       ]);
       setJobs(fetchedJobs || []);
@@ -40,9 +39,10 @@ export const CompanyOverviewTab = ({ company, onNavigateTab, onSelectJobForAppli
     loadData();
   }, [companyId]);
 
-  // Derived Analytics from actual database fields
   const totalJobs = jobs.length;
-  const activeJobs = jobs.filter(j => {
+  const activeJobs = jobs.filter((j) => {
+    const isOpenStatus = ['open', 'published', 'active'].includes(String(j.status || '').toLowerCase());
+    if (!isOpenStatus) return false;
     if (!j.application_deadline) return true;
     return new Date(j.application_deadline) >= new Date();
   }).length;
@@ -52,10 +52,9 @@ export const CompanyOverviewTab = ({ company, onNavigateTab, onSelectJobForAppli
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-      {/* Welcome Banner */}
       <div className="bg-gradient-to-r from-[#0B2A52] via-[#0D366A] to-[#071D3A] rounded-3xl p-6 sm:p-8 text-white shadow-lg relative overflow-hidden">
         <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-radial from-[#18B7C9]/20 to-transparent pointer-events-none" />
-        
+
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-xl">
             <span className="px-3 py-1 rounded-full bg-[#18B7C9]/20 text-[#18B7C9] text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 border border-[#18B7C9]/30">
@@ -66,7 +65,7 @@ export const CompanyOverviewTab = ({ company, onNavigateTab, onSelectJobForAppli
               Welcome, {company?.companyProfile?.company_name || 'Partner Recruiter'}
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Publish placement drives, review verified academic dossiers, and streamline campus candidate selection.
+              Publish placement drives, evaluate eligible candidate dossiers, shortlist applicants, and schedule interviews.
             </p>
           </div>
 
@@ -90,37 +89,33 @@ export const CompanyOverviewTab = ({ company, onNavigateTab, onSelectJobForAppli
         </div>
       </div>
 
-      {/* Real Metrics Cards from Supabase DB */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-        {/* Total Jobs */}
         <div className="bg-white rounded-3xl p-6 border border-[#EAF2FB] shadow-xs flex items-center justify-between">
           <div>
             <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
               Total Openings Posted
             </span>
             <div className="text-3xl font-extrabold text-[#0B2A52] mt-1">{totalJobs}</div>
-            <span className="text-[11px] text-slate-500 mt-1 block">Active on campus portal</span>
+            <span className="text-[11px] text-slate-500 mt-1 block">Persisted in public.jobs</span>
           </div>
           <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
             <Briefcase className="w-6 h-6" />
           </div>
         </div>
 
-        {/* Active Jobs */}
         <div className="bg-white rounded-3xl p-6 border border-[#EAF2FB] shadow-xs flex items-center justify-between">
           <div>
             <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
-              Active / Accepting Drives
+              Open / Active Drives
             </span>
             <div className="text-3xl font-extrabold text-emerald-600 mt-1">{activeJobs}</div>
-            <span className="text-[11px] text-slate-500 mt-1 block">Within deadline window</span>
+            <span className="text-[11px] text-slate-500 mt-1 block">Accepting student applications</span>
           </div>
           <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
             <TrendingUp className="w-6 h-6" />
           </div>
         </div>
 
-        {/* Total Applications */}
         <div className="bg-white rounded-3xl p-6 border border-[#EAF2FB] shadow-xs flex items-center justify-between">
           <div>
             <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block">
@@ -135,12 +130,11 @@ export const CompanyOverviewTab = ({ company, onNavigateTab, onSelectJobForAppli
         </div>
       </div>
 
-      {/* Recent Openings Section */}
       <div className="bg-white rounded-3xl p-6 sm:p-8 border border-[#EAF2FB] shadow-xs space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-[#EAF2FB]">
           <div>
             <h3 className="text-base font-extrabold text-[#0B2A52]">Recent Campus Postings</h3>
-            <p className="text-xs text-slate-400">Recently created job openings and current application metrics</p>
+            <p className="text-xs text-slate-400">Recently created job openings and application counts</p>
           </div>
           <button
             onClick={() => onNavigateTab('company_jobs')}
@@ -154,11 +148,11 @@ export const CompanyOverviewTab = ({ company, onNavigateTab, onSelectJobForAppli
         {loading ? (
           <div className="p-8 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
             <RefreshCw className="w-4 h-4 animate-spin text-[#18B7C9]" />
-            <span>Loading recent jobs from Supabase...</span>
+            <span>Loading recent jobs...</span>
           </div>
         ) : recentJobs.length === 0 ? (
           <div className="p-8 text-center text-xs text-slate-500">
-            No campus jobs created yet. Click "Post New Opening" to create your first listing.
+            No campus jobs created yet. Click &quot;Post New Opening&quot; to create your first listing.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -170,12 +164,14 @@ export const CompanyOverviewTab = ({ company, onNavigateTab, onSelectJobForAppli
                 <div>
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#18B7C9]/15 text-[#0B2A52] uppercase">
-                      {j.job_type}
+                      {j.employment_type || 'full_time'} • {j.work_mode || 'onsite'}
                     </span>
-                    <span className="text-xs font-extrabold text-emerald-700">{j.salary || 'Competitive'}</span>
+                    <span className="text-xs font-extrabold text-emerald-700">{j.salary || 'Competitive CTC'}</span>
                   </div>
                   <h4 className="text-sm font-extrabold text-[#0B2A52]">{j.title}</h4>
-                  <p className="text-xs text-slate-500 mt-0.5">{j.location} • {j.experience_required}</p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {j.location || 'Campus / Remote'} • {j.openings || 1} openings • {j.status}
+                  </p>
                 </div>
 
                 <div className="pt-3 mt-3 border-t border-[#EAF2FB] flex items-center justify-between">
@@ -200,7 +196,6 @@ export const CompanyOverviewTab = ({ company, onNavigateTab, onSelectJobForAppli
         )}
       </div>
 
-      {/* Quick Access Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
         <div
           onClick={() => onNavigateTab('company_create_job')}
@@ -211,7 +206,7 @@ export const CompanyOverviewTab = ({ company, onNavigateTab, onSelectJobForAppli
           </div>
           <div>
             <h4 className="text-sm font-extrabold text-[#0B2A52]">Publish New Role</h4>
-            <p className="text-xs text-slate-400 mt-0.5">Post an opening with skills criteria</p>
+            <p className="text-xs text-slate-400 mt-0.5">Set eligibility criteria & skills</p>
           </div>
         </div>
 
@@ -224,7 +219,7 @@ export const CompanyOverviewTab = ({ company, onNavigateTab, onSelectJobForAppli
           </div>
           <div>
             <h4 className="text-sm font-extrabold text-[#0B2A52]">Review Applicants</h4>
-            <p className="text-xs text-slate-400 mt-0.5">Inspect read-only student dossiers</p>
+            <p className="text-xs text-slate-400 mt-0.5">Shortlist & schedule interviews</p>
           </div>
         </div>
 

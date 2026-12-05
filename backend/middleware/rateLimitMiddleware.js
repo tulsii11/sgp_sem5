@@ -135,11 +135,19 @@ export const resendVerificationRateLimiter = createRateLimiter({
   message: 'Too many verification email requests. Please wait before trying again.'
 });
 
+export const forgotPasswordRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 5,
+  keyPrefix: 'auth_forgot_password',
+  message: 'Too many password reset requests. Please wait before trying again.'
+});
+
 export default {
   extractClientIp,
   createRateLimiter,
   registerRateLimiter,
   loginVerifyRateLimiter,
   passwordChangeRateLimiter,
-  resendVerificationRateLimiter
+  resendVerificationRateLimiter,
+  forgotPasswordRateLimiter
 };

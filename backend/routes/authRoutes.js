@@ -4,13 +4,18 @@ import {
   verifyLogin,
   getMe,
   resendVerification,
+  forgotPassword,
+  resetPassword,
+  changePassword,
   logout
 } from '../controllers/authController.js';
-import { authenticateJwt, optionalJwt } from '../middleware/authMiddleware.js';
+import { authenticateJwt, authorizeAccount, optionalJwt } from '../middleware/authMiddleware.js';
 import {
   registerRateLimiter,
   loginVerifyRateLimiter,
-  resendVerificationRateLimiter
+  passwordChangeRateLimiter,
+  resendVerificationRateLimiter,
+  forgotPasswordRateLimiter
 } from '../middleware/rateLimitMiddleware.js';
 
 const router = express.Router();
@@ -20,6 +25,21 @@ router.post('/register', registerRateLimiter, register);
 
 // POST /api/auth/resend-verification - Resend signup confirmation email
 router.post('/resend-verification', resendVerificationRateLimiter, resendVerification);
+
+// POST /api/auth/forgot-password - Non-enumerating password reset dispatch
+router.post('/forgot-password', forgotPasswordRateLimiter, forgotPassword);
+
+// POST /api/auth/reset-password - Complete password recovery using active recovery JWT
+router.post('/reset-password', passwordChangeRateLimiter, authenticateJwt, resetPassword);
+
+// POST /api/auth/change-password - Authenticated password change (allows pending must_change_password)
+router.post(
+  '/change-password',
+  passwordChangeRateLimiter,
+  authenticateJwt,
+  authorizeAccount({ allowPasswordChangePending: true }),
+  changePassword
+);
 
 // POST /api/auth/verify-login - JWT verification + DB profile/role/approval enforcement
 router.post('/verify-login', loginVerifyRateLimiter, authenticateJwt, verifyLogin);

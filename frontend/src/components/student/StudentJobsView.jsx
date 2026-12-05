@@ -28,7 +28,7 @@ export const StudentJobsView = () => {
   const [selectedJobForModal, setSelectedJobForModal] = useState(null);
   const [statusMessage, setStatusMessage] = useState({ text: '', type: '' });
 
-  const loadData = async () => {
+    const loadData = async () => {
     setLoading(true);
     try {
       const sId = await studentJobService.getActiveStudentId();
@@ -36,7 +36,7 @@ export const StudentJobsView = () => {
 
       const [availableJobs, myApps] = await Promise.all([
         studentJobService.getAvailableJobs(),
-        studentJobService.getMyApplications(sId)
+        studentJobService.getMyApplications()
       ]);
 
       setJobs(availableJobs || []);
@@ -54,7 +54,7 @@ export const StudentJobsView = () => {
 
   const handleApply = async (jobId) => {
     if (!studentId) {
-      setStatusMessage({ text: 'Unable to identify active student profile.', type: 'error' });
+      setStatusMessage({ text: 'Please complete your Academic Profile first before applying.', type: 'error' });
       return;
     }
 
@@ -62,10 +62,7 @@ export const StudentJobsView = () => {
     setStatusMessage({ text: '', type: '' });
 
     try {
-      await studentJobService.applyForJob({
-        jobId,
-        studentId
-      });
+      await studentJobService.applyForJob({ jobId });
 
       setStatusMessage({
         text: 'Application submitted successfully to company recruitment portal!',
@@ -74,7 +71,7 @@ export const StudentJobsView = () => {
       setTimeout(() => setStatusMessage({ text: '', type: '' }), 5000);
 
       // Refresh applications list
-      const myApps = await studentJobService.getMyApplications(studentId);
+      const myApps = await studentJobService.getMyApplications();
       setApplications(myApps || []);
       if (selectedJobForModal) setSelectedJobForModal(null);
     } catch (err) {
@@ -249,8 +246,13 @@ export const StudentJobsView = () => {
                         </p>
                       )}
 
-                      {/* Skills Tags */}
-                      <div className="pt-2 border-t border-[#EAF2FB]">
+                      {/* Skills & Eligibility Tags */}
+                      <div className="pt-2 border-t border-[#EAF2FB] space-y-2">
+                        {job.isEligible === false && Array.isArray(job.eligibilityReasons) && job.eligibilityReasons.length > 0 && (
+                          <div className="px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-800">
+                            Not Eligible: {job.eligibilityReasons.join(' • ')}
+                          </div>
+                        )}
                         <span className="text-[10px] font-bold text-slate-400 block mb-1">Required Skills:</span>
                         <div className="flex flex-wrap gap-1.5">
                           {(job.required_skills || []).length === 0 ? (
@@ -287,7 +289,7 @@ export const StudentJobsView = () => {
                       ) : (
                         <button
                           onClick={() => handleApply(job.id)}
-                          disabled={applyingJobId === job.id}
+                          disabled={applyingJobId === job.id || job.isEligible === false}
                           className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#18B7C9] text-white rounded-xl text-xs font-extrabold hover:bg-[#159FB0] shadow-md transition-all cursor-pointer disabled:opacity-50"
                         >
                           {applyingJobId === job.id ? (
@@ -342,7 +344,7 @@ export const StudentJobsView = () => {
                         {app.jobs?.title || 'Campus Placement Role'}
                       </h4>
                       <div className="flex items-center gap-3 text-xs text-slate-500 mt-1">
-                        <span>Company: <strong>{app.jobs?.company_profiles?.company_name || 'Partner Recruiter'}</strong></span>
+                        <span>Company: <strong>{app.jobs?.companies?.company_name || app.company_name || 'Partner Recruiter'}</strong></span>
                         <span>•</span>
                         <span>Applied on: {new Date(app.applied_at || app.created_at).toLocaleDateString()}</span>
                       </div>
@@ -436,8 +438,8 @@ export const StudentJobsView = () => {
               ) : (
                 <button
                   onClick={() => handleApply(selectedJobForModal.id)}
-                  disabled={applyingJobId === selectedJobForModal.id}
-                  className="px-5 py-2 bg-[#18B7C9] text-white font-extrabold rounded-xl hover:bg-[#159FB0] shadow-md cursor-pointer flex items-center gap-2"
+                  disabled={applyingJobId === selectedJobForModal.id || selectedJobForModal.isEligible === false}
+                  className="px-5 py-2 bg-[#18B7C9] text-white font-extrabold rounded-xl hover:bg-[#159FB0] shadow-md cursor-pointer flex items-center gap-2 disabled:opacity-50"
                 >
                   <Send className="w-4 h-4" />
                   <span>Apply with My Profile</span>

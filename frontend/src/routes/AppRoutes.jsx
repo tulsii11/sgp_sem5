@@ -5,6 +5,9 @@ import Landing from '../pages/Landing';
 import Login from '../pages/Login';
 import SignUp from '../pages/SignUp';
 import VerifyEmail from '../pages/VerifyEmail';
+import ForgotPassword from '../pages/ForgotPassword';
+import ResetPassword from '../pages/ResetPassword';
+import ChangePassword from '../pages/ChangePassword';
 import Dashboard from '../pages/Dashboard';
 import ProtectedRoute from '../components/ProtectedRoute';
 
@@ -29,6 +32,18 @@ const AppRoutes = () => {
 
       {/* Email Verification Callback */}
       <Route path="/verify-email" element={<VerifyEmail />} />
+
+      {/* Password Recovery & Change Password Routes */}
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
+      <Route
+        path="/change-password"
+        element={
+          <ProtectedRoute allowPasswordChangePending>
+            <ChangePassword />
+          </ProtectedRoute>
+        }
+      />
 
       {/* Protected Student Dashboard Route */}
       <Route
